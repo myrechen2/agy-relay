@@ -11,8 +11,8 @@
  *   if (!r.ok && r.kind === 'agy_error_fatal') -> throw new RelayError(classifyAgyFailure(result)!.code, r.error)
  *   if still failing -> degradedDecision(result)
  */
-export { classifyAgyFailure } from './classify.js';
-export type { AgyFailure } from './classify.js';
+export { classifyAgyFailure, parseAgyErrorLine } from './classify.js';
+export type { AgyFailure, AgyErrorLine } from './classify.js';
 export { extractJsonObject } from './extract.js';
 export type { Extracted, ExtractSource } from './extract.js';
 export { createContractParser, degradedDecision, parseContract, repairNote } from './parser.js';

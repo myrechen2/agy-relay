@@ -19,7 +19,7 @@ export interface CliIo {
   stderr: (text: string) => void;
   host?: HostEnv;
   version?: string;
-  /** Starts the HTTP server (wired in by the entry point once T10 lands). Resolves when it stops. */
+  /** Starts the HTTP server (src/cli.ts passes the http module's startServer). Resolves when it stops. */
   startServer?: (ctx: ServeContext) => Promise<void>;
 }
 
@@ -159,7 +159,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     logPrompts: config.logPrompts,
   });
   if (!io.startServer) {
-    logger.error('the HTTP server is not built yet (task T10); nothing to serve');
+    logger.error('no HTTP server was wired in (startServer missing); nothing to serve');
     return 1;
   }
   try {

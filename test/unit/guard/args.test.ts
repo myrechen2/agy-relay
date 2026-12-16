@@ -2,19 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { assertSafeAgyArgs, buildSettings, findForbiddenArgs, guardArgs } from '../../../src/guard/index.js';
 
 describe('guardArgs', () => {
-  it('builds plan + sandbox + settings + disabled slash commands', () => {
+  it('builds plan + sandbox + settings, never --disable-slash-commands (it turns plan off)', () => {
     expect(guardArgs({ mode: 'plan', sandbox: true, settingsPath: '/ws/s/relay-settings.json' })).toEqual([
       '--mode',
       'plan',
       '--sandbox',
       '--settings',
       '/ws/s/relay-settings.json',
-      '--disable-slash-commands',
     ]);
   });
 
   it('omits --mode for "default" (agy has no such mode) and --sandbox when off', () => {
-    expect(guardArgs({ mode: 'default', sandbox: false })).toEqual(['--disable-slash-commands']);
+    expect(guardArgs({ mode: 'default', sandbox: false })).toEqual([]);
   });
 
   it('never emits a forbidden flag', () => {
@@ -34,6 +33,7 @@ describe('findForbiddenArgs', () => {
     '--add-dir=C:\\repo',
     '--remote-agent',
     '--continue',
+    '--disable-slash-commands',
   ])('rejects %s', (arg) => {
     expect(findForbiddenArgs(['--model', 'x', arg])).toHaveLength(1);
     expect(() => assertSafeAgyArgs([arg])).toThrow(/refusing/);

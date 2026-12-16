@@ -49,6 +49,8 @@ const FORBIDDEN_FLAGS = new Set([
 ]);
 
 const DEFAULT_SUBCOMMANDS = {
+  // `agy login --status` (agy 1.5.x): exit 0 when signed in. Scenarios override it to simulate a signed-out agy.
+  login: { stdin: 'none', steps: [{ raw: 'Signed in.\n' }], exitCode: 0 },
   models: { stdin: 'none', steps: [{ raw: 'fake-model-pro\nfake-model-flash\n' }], exitCode: 0 },
   usage: {
     stdin: 'none',

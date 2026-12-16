@@ -52,6 +52,17 @@ describe('createGuard().prepare', () => {
     expect(existsSync(b.cwd)).toBe(false);
   });
 
+  it('prepare() of the same session waits for a removal in flight', async () => {
+    const guard = createGuard(config({ workspaceRoot: root }));
+    const a = await guard.prepare('s1');
+    const disposing = a.dispose(); // not awaited: removal is in flight
+    const b = await guard.prepare('s1');
+    await disposing;
+    expect(existsSync(b.settingsPath)).toBe(true);
+    await b.dispose();
+    expect(existsSync(b.cwd)).toBe(false);
+  });
+
   it('refuses a workspace root inside a git repository', async () => {
     mkdirSync(path.join(tmp, '.git'));
     const guard = createGuard(config({ workspaceRoot: root }));
@@ -78,16 +89,20 @@ describe('createGuard().prepare', () => {
 });
 
 describe('createGuard() helpers', () => {
-  it('runSpecFor passes mode and sandbox from config and paths from the isolation', async () => {
+  it('runSpecFor passes mode and sandbox from config; --settings only when passSettings is on', async () => {
     const guard = createGuard(config({ workspaceRoot: root }));
     const iso = await guard.prepare('s1');
-    expect(guard.runSpecFor(iso)).toEqual({
-      cwd: iso.cwd,
+    expect(guard.runSpecFor(iso)).toEqual({ cwd: iso.cwd, mode: 'plan', sandbox: true });
+    await iso.dispose();
+    const withSettings = createGuard(config({ workspaceRoot: root }), { passSettings: true });
+    const iso2 = await withSettings.prepare('s2');
+    expect(withSettings.runSpecFor(iso2)).toEqual({
+      cwd: iso2.cwd,
       mode: 'plan',
       sandbox: true,
-      settingsPath: iso.settingsPath,
+      settingsPath: iso2.settingsPath,
     });
-    await iso.dispose();
+    await iso2.dispose();
   });
 
   it('audit uses config.guard.onToolUse and the resolved root', () => {

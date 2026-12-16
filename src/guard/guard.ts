@@ -24,6 +24,11 @@ export interface GuardOptions {
   readOnlyTools?: readonly string[];
   /** Extra --settings keys; only keys in KNOWN_SETTINGS_KEYS are accepted. */
   extraSettings?: Record<string, unknown>;
+  /**
+   * Pass the settings file to agy with --settings. Off by default until the spike confirms the keys
+   * (docs/02 §6.6 layer 4: "MVP 默认不传"); the file is still written so it can be inspected.
+   */
+  passSettings?: boolean;
   logger?: GuardLogger;
 }
 
@@ -62,6 +67,8 @@ export function createGuard(config: RelayConfig, opts: GuardOptions = {}): Works
   const workspaceRoot = path.resolve(opts.workspaceRoot ?? config.workspaceRoot ?? defaultWorkspaceRoot());
   const settingsJson = JSON.stringify(buildSettings(config.agy.mode, opts.extraSettings), null, 2) + '\n';
   const refs = new Map<string, number>();
+  /** Removals in flight; prepare() of the same session waits for them so it never writes into a dir being deleted. */
+  const removing = new Map<string, Promise<void>>();
   let rootChecked = false;
 
   async function checkRoot(): Promise<void> {
@@ -94,6 +101,7 @@ export function createGuard(config: RelayConfig, opts: GuardOptions = {}): Works
     }
     refs.set(cwd, (refs.get(cwd) ?? 0) + 1);
     try {
+      await removing.get(cwd);
       await mkdir(cwd, { recursive: true });
       await writeFile(path.join(cwd, MARKER_FILE), `${sessionKey}\n`);
       const settingsPath = path.join(cwd, SETTINGS_FILE);
@@ -111,7 +119,11 @@ export function createGuard(config: RelayConfig, opts: GuardOptions = {}): Works
             return;
           }
           refs.delete(cwd);
-          await removeDir(cwd);
+          const removal = removeDir(cwd).finally(() => {
+            if (removing.get(cwd) === removal) removing.delete(cwd);
+          });
+          removing.set(cwd, removal);
+          await removal;
         },
       };
     } catch (err) {
@@ -135,7 +147,7 @@ export function createGuard(config: RelayConfig, opts: GuardOptions = {}): Works
       cwd: isolation.cwd,
       mode: config.agy.mode,
       sandbox: config.agy.sandbox,
-      settingsPath: isolation.settingsPath,
+      ...(opts.passSettings ? { settingsPath: isolation.settingsPath } : {}),
     };
   }
 

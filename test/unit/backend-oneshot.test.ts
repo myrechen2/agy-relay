@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { OneShotBackend, parseModelList } from '../../src/backend/index.js';
+import { AUTH_REQUIRED_MESSAGE, OneShotBackend, parseModelList } from '../../src/backend/index.js';
 import { RelayError } from '../../src/types/index.js';
 import type { AgyEvent, AgyRunSpec } from '../../src/types/index.js';
 import { FAKE_AGY_CMD, createFakeAgy, waitForProcessExit } from '../kit/fake-agy.js';
@@ -59,9 +59,7 @@ describe('OneShotBackend.run', () => {
     expect(path.resolve(rec!.cwd).toLowerCase()).toBe(path.resolve(cwd).toLowerCase());
     expect(rec!.argv).toContain('--mode');
     expect(rec!.argv[rec!.argv.indexOf('--mode') + 1]).toBe('plan');
-    expect(rec!.argv).toEqual(
-      expect.arrayContaining(['--sandbox', '--disable-slash-commands', '--model', 'fake-model-pro']),
-    );
+    expect(rec!.argv).toEqual(expect.arrayContaining(['--sandbox', '--model', 'fake-model-pro']));
     expect(rec!.argv).not.toContain('-p');
     expect(rec!.argv).not.toContain('--dangerously-skip-permissions');
     expect(rec!.stdinClosed).toBe(true);
@@ -107,19 +105,25 @@ describe('OneShotBackend.run', () => {
   });
 
   it('synthesises an ERROR result from stderr when agy exits without a result', async () => {
-    const backend = setup('auth-required');
+    const backend = setup({ steps: [{ stderr: 'error: something broke' }], exitCode: 1 });
     const { result, events } = await runCollect(backend, spec());
     expect(result).toMatchObject({
       status: 'ERROR',
       exitCode: 1,
       synthetic: true,
-      error: "Error: authentication required. Run 'agy login' first.",
+      error: 'error: something broke',
     });
-    expect(result.stderrTail).toContain('authentication required');
-    expect(events).toContainEqual({
-      type: 'stderr',
-      line: "Error: authentication required. Run 'agy login' first.",
-    });
+    expect(result.stderrTail).toContain('something broke');
+    expect(events).toContainEqual({ type: 'stderr', line: 'error: something broke' });
+  });
+
+  it('kills agy at its browser-login prompt instead of waiting 60 s (spike S0 F3)', async () => {
+    const backend = setup('auth-required');
+    const started = Date.now();
+    const { result } = await runCollect(backend, spec());
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(result).toMatchObject({ status: 'ERROR', synthetic: true, error: AUTH_REQUIRED_MESSAGE });
+    expect(result.stderrTail).toContain('Authentication required');
   });
 
   it('synthesises an ERROR result when agy exits 0 silently', async () => {
@@ -237,12 +241,39 @@ describe('OneShotBackend.listModels / usage', () => {
 
   it('rejects with agy_failed and the stderr text when a utility command fails', async () => {
     const backend = setup({
-      subcommands: { models: { stdin: 'none', steps: [{ stderr: 'authentication required' }], exitCode: 1 } },
+      subcommands: {
+        models: { stdin: 'none', steps: [{ stderr: 'timed out waiting for available models' }], exitCode: 1 },
+      },
     });
     await expect(backend.listModels()).rejects.toMatchObject({
       code: 'agy_failed',
-      message: expect.stringContaining('authentication required'),
+      message: expect.stringContaining('timed out waiting for available models'),
     });
+  });
+
+  it('a utility command that hits the login prompt is killed and rejects with auth_required', async () => {
+    const backend = setup({
+      subcommands: {
+        models: {
+          stdin: 'none',
+          steps: [
+            { stderr: 'Authentication required. Please visit the URL to log in:' },
+            { sleepMs: 60_000 },
+          ],
+        },
+      },
+    });
+    await expect(backend.listModels()).rejects.toMatchObject({ code: 'auth_required' });
+  });
+
+  it('loginStatus: exit 0 = signed in, exit 1 = signed out', async () => {
+    expect(await setup('text-answer').loginStatus()).toBe(true);
+    const out = setup({
+      subcommands: { login: { stdin: 'none', steps: [{ raw: 'Not signed in\n' }], exitCode: 1 } },
+    });
+    expect(await out.loginStatus()).toBe(false);
+    const odd = setup({ subcommands: { login: { stdin: 'none', steps: [], exitCode: 7 } } });
+    expect(await odd.loginStatus()).toBeUndefined();
   });
 });
 

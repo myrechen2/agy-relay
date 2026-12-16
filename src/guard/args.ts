@@ -21,10 +21,11 @@ const FORBIDDEN = new Map<string, string>([
   ['--hub', 'starts a web UI'],
   ['-c', 'continues an unrelated conversation'],
   ['--continue', 'continues an unrelated conversation'],
+  ['--disable-slash-commands', 'makes --mode plan a no-op (spike S0 run 1)'],
 ]);
 
 /** Flags the guard owns; extra args must not override them. */
-const GUARD_OWNED = new Set(['--mode', '--sandbox', '--settings', '--disable-slash-commands']);
+const GUARD_OWNED = new Set(['--mode', '--sandbox', '--settings']);
 
 export interface ArgProblem {
   arg: string;
@@ -69,6 +70,6 @@ export function guardArgs(spec: Pick<AgyRunSpec, 'mode' | 'sandbox' | 'settingsP
   const args: string[] = spec.mode === 'plan' ? ['--mode', 'plan'] : [];
   if (spec.sandbox) args.push('--sandbox');
   if (spec.settingsPath) args.push('--settings', spec.settingsPath);
-  args.push('--disable-slash-commands');
+  // No --disable-slash-commands: agy 1.5.32 then ignores --mode plan (spike S0 run 1, ADR-003 layer 5).
   return args;
 }

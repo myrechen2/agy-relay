@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   classifyAgyFailure,
+  parseAgyErrorLine,
   createContractParser,
   degradedDecision,
   extractJsonObject,
@@ -262,6 +266,28 @@ describe('classifyAgyFailure', () => {
     expect(classifyAgyFailure(failed({ stderrTail: 'Error: authentication required' }))?.code).toBe(
       'auth_required',
     );
+  });
+
+  it('real agy 1.5.32 samples (spike S0): AGY_ERROR retryable=false is fatal; auth timeout is auth_required', () => {
+    const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/agy/1.5.32');
+    const planStderr = readFileSync(path.join(dir, 'plan-model-missing.stderr.txt'), 'utf8');
+    const plan = classifyAgyFailure(failed({ exitCode: 3, error: 'internal error', stderrTail: planStderr }));
+    expect(plan?.kind).toBe('agy_error_fatal');
+    expect(plan?.message).toContain('plan model not specified');
+    expect(parseAgyErrorLine(planStderr)).toMatchObject({ retryable: false, error_code: 2 });
+
+    const authStderr = readFileSync(path.join(dir, 'auth-required.stderr.txt'), 'utf8');
+    const auth = classifyAgyFailure(
+      failed({ error: 'authentication failed or timed out', stderrTail: authStderr }),
+    );
+    expect(auth?.code).toBe('auth_required');
+  });
+
+  it('AGY_ERROR retryable=true stays retryable; junk AGY_ERROR lines are ignored', () => {
+    const line = 'AGY_ERROR: {"short_error":"backend unavailable","retryable":true}';
+    expect(classifyAgyFailure(failed({ exitCode: 3, stderrTail: line }))?.kind).toBe('agy_error_retryable');
+    expect(parseAgyErrorLine('AGY_ERROR: {nope')).toBeUndefined();
+    expect(parseAgyErrorLine(undefined)).toBeUndefined();
   });
 
   it('INVALID status and exit code 2 are fatal', () => {
