@@ -129,6 +129,13 @@ export function guardRepairNote(reason: string): string {
   ].join('\n');
 }
 
+export function deniedRepairNote(actions: string[]): string {
+  return [
+    `You tried to run something yourself (${[...new Set(actions)].join(', ')}) and it was denied: you cannot run commands or edit files.`,
+    'Ask Codex to do it instead by putting the call in "tool_calls" (for example exec_command).',
+  ].join('\n');
+}
+
 export function addUsage(a: AgyUsage | undefined, b: AgyUsage | undefined): AgyUsage | undefined {
   if (!a) return b ? { ...b } : undefined;
   if (!b) return a;
@@ -355,6 +362,13 @@ export function createRelayCore(opts: RelayCoreOptions): RelayCore {
         ...(repair ? { repairNote: repair } : {}),
       });
       rec.prompt(attempt, prompt.text);
+      if (attempt === 1 && (prompt.shrunkToolResults > 0 || prompt.omittedTurns > 0)) {
+        log.warn('conversation cut to fit agy input limit', {
+          promptBytes: prompt.bytes,
+          shrunkToolResults: prompt.shrunkToolResults,
+          omittedTurns: prompt.omittedTurns,
+        });
+      }
       log.debug('agy run starting', {
         attempt,
         agyModel,
@@ -430,6 +444,10 @@ export function createRelayCore(opts: RelayCoreOptions): RelayCore {
       }
       if (attempt < maxAttempts) {
         repair = parsed.kind === 'invalid_output' ? parser.repairNote(parsed.error) : undefined;
+        if (repair && result.deniedActions && result.deniedActions.length > 0) {
+          // Headless agy auto-denies its own commands and then often answers with nothing (spike S0 run 2).
+          repair += '\n' + deniedRepairNote(result.deniedActions.map((d) => d.display_name ?? d.action));
+        }
         continue;
       }
       if (parsed.kind === 'agy_error_retryable') {

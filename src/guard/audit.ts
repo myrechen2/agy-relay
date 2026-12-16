@@ -4,10 +4,11 @@ import { isInside } from './paths.js';
 
 /**
  * agy tools that only read. They are tolerated when every path they touch lies inside the workspace
- * root, e.g. viewing an image the relay saved for agy (design §6.8). Names follow agy's tool list
- * (ADR-003); confirm with the spike `init.tools` output (T12).
+ * root, e.g. viewing an image the relay saved for agy (design §6.8). `init.tools` lists `view_file`, but steps
+ * at run time are named `read_file` (spike S0 run 2), so both are here.
  */
 export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
+  'read_file',
   'view_file',
   'view_image',
   'list_dir',
@@ -24,6 +25,23 @@ export interface AuditOptions {
 }
 
 const OK: GuardVerdict = { ok: true };
+
+/**
+ * In plan mode agy writes its plan to ~/.gemini/antigravity-cli/brain/<conversation>/<name>.md (spike S0 run 2).
+ * That is agy's own state, not the user's project: expected, not a violation. Matched on the path text only;
+ * the relay never reads anything under ~/.gemini.
+ */
+const PLAN_ARTIFACT = /[\\/]\.gemini[\\/]antigravity-cli[\\/]brain[\\/][^\\/]+[\\/][^\\/]+\.md$/i;
+const WRITE_TOOLS = new Set(['write_file', 'write_to_file']);
+
+export function isPlanArtifactWrite(tool: string, parameters: unknown): boolean {
+  if (!WRITE_TOOLS.has(tool)) return false;
+  const paths = pathParams(parameters);
+  return paths.length > 0 && paths.every((p) => PLAN_ARTIFACT.test(toFsPath(p)));
+}
+
+/** agy's own permission layer refused the step (headless mode auto-denies commands, spike S0 run 2). */
+const DENIED = /denied permission|permission check failed|auto-denied|user denied/i;
 const PATH_KEY = /path|file|dir|uri|cwd/i;
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
@@ -106,6 +124,15 @@ export function auditEvent(e: AgyEvent, opts: AuditOptions): GuardVerdict {
       const name = tool ?? 'unknown';
       const readOnly = opts.readOnlyTools ?? DEFAULT_READ_ONLY_TOOLS;
       if (readOnly.includes(name) && readInsideRoot(e.toolInfo?.parameters, opts)) return OK;
+      if (isPlanArtifactWrite(name, e.toolInfo?.parameters)) return OK;
+      if (e.state === 'ERROR' && DENIED.test(e.toolInfo?.error?.message ?? '')) {
+        // Already blocked by agy: worth a log line, not a kill.
+        return {
+          ok: false,
+          severity: 'warn',
+          reason: `step ${e.stepIndex}: agy tried tool ${name}; agy denied it`,
+        };
+      }
       return { ok: false, severity: opts.onToolUse, reason: `step ${e.stepIndex}: agy used tool ${name}` };
     }
     case 'result': {

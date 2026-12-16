@@ -81,4 +81,5 @@ T9、T10、T11 由主线整合。每条工作线以 PR 交付,PR 必须附单元
 - ✅ T0–T11 完成:网关可以跑起来;集成测试 I1–I12 用 fake-agy 通过;真实 Codex CLI 0.178 + 网关 + fake-agy 的回归脚本 `npm run e2e:codex` 通过(工具调用往返)。
 - ✅ T12 部分完成:按 [S0 第 1 次实跑](spike/S0-run1-2026-12-16.md) 去掉 `--disable-slash-commands`、默认不传 `--settings`、总是传 `--model`(配置 `models["*"]`)、登录提示出现即杀进程、解析 `AGY_ERROR`。
 - ✅ T13 [安装与使用指南](06-user-guide-windows.md);T14 录制模式(`--record`)与回放工具(`test/kit/replay.ts`)。
-- ⏳ 等待 S0 第 2 次实跑(已登录、能拿到模型回答),确认 plan 模式拦截、`--json-schema`、冷启动耗时。
+- ✅ T12 完成(S0 第 2 次实跑):提示硬上限 180,000 字节(先截短旧工具结果,再省略最旧对话项);守卫认运行时工具名 `read_file`/`write_file`,plan 模式写入 `~/.gemini/antigravity-cli/brain/…/*.md` 视为正常,agy 自己拒绝的命令只告警;命令被拒后空回答会带"请改用 tool_calls"的说明重试;默认模型改为带强度后缀的完整 ID(`gemini-4-hydrogen-medium`),Codex 片段加自动压缩阈值。
+- ⏳ 下一步:T15 图片(落盘 + 相对路径),然后 M3 的 T17 ACP 后端。

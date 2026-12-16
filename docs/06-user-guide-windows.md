@@ -37,12 +37,13 @@ npm run build
 ```json
 {
   "models": {
-    "*": { "agyModel": "<agy 模型名>" }
+    "*": { "agyModel": "gemini-4-hydrogen-medium" }
   }
 }
 ```
 
 - `"*"` 表示 Codex 发来的任何模型名都映射到这个 agy 模型。plan 模式下 agy 必须拿到 `--model`,否则直接报错退出。
+- 模型名要用 `agy models` 里**带强度后缀的完整 ID**(如 `-low`/`-medium`/`-high`)。`gemini-4-hydrogen-medium` 在 S0 实测中较快。
 - 也可以给不同名字配不同模型或推理强度:`"gemini-pro": { "agyModel": "...", "effort": "high" }`。Codex 请求里的 `reasoning.effort` 优先。
 - 其余选项和默认值见[技术设计 §7](02-technical-design.md#7-配置m11)。`node dist\cli.js config` 打印最终生效的配置。
 - 配置文件也可以放在 `%LOCALAPPDATA%\agy-relay\config.json`,或用 `--config <文件>` 指定。
@@ -108,10 +109,12 @@ curl.exe -H "Authorization: Bearer $env:AGY_RELAY_KEY" http://127.0.0.1:8787/rel
 | 报错含 `quota`、`rate limit`,Codex 显示额度类提示 | AI Pro 额度用完或被限流。`/relay/usage` 查看,等额度恢复 |
 | `agy-relay is busy` | 默认同一时间只跑一个 agy,第二个请求排队超过 `queueTimeoutMs`(默认 120 秒)。通常是开了多个 Codex 会话,或子代理同时请求 |
 | Codex 显示 stream disconnected 并自动重试 | agy 失败或超时(默认 10 分钟)。看网关日志里 `response failed` 一行的 `code` 和 `error` |
-| 每一步都很慢 | 每个请求都要冷启动一次 agy,并重放完整对话。先确认第 1 节的网络问题;S0 第 2 次实跑会给出基准数据 |
+| 每一步都很慢 | 每个请求都要冷启动一次 agy(约 3.5 秒),一步通常 10–15 秒(S0 第 2 次实跑)。明显更慢时先查第 1 节的网络问题。后续的 ACP 后端会省掉启动时间 |
 | 日志出现 `guard: agy used its own tools` | agy 想用它自己的工具。它运行在空的隔离目录里,碰不到你的项目,默认只记录。想直接中止并重试,配置 `"guard": { "onToolUse": "abort" }` |
 | 启动报 `workspace root ... is inside the git repository` | 隔离目录落在了某个 git 仓库里,agy 会看到仓库内容。把 `workspaceRoot` 设到任何仓库之外(默认 `%LOCALAPPDATA%\agy-relay\ws`) |
 | 端口被占用(`EADDRINUSE`) | `--port 8788` 换端口,同时改 Codex 配置里的 `base_url` |
+| 日志里有 `jetski: no output produced … auto-denied` | 正常。agy 自己想跑命令,被 headless 模式自动拒绝;网关会提醒它改用 tool_calls 让 Codex 执行 |
+| 日志里有 `conversation cut to fit agy input limit` | 对话超过 agy 的输入上限(约 190 KB),网关截短了旧的工具结果或省略了最早的内容。Codex 一般会先自动压缩;频繁出现可在 Codex 里用 `/compact` 或开新会话 |
 | 回答是一段纯文本,没有执行任何命令 | agy 没按约定输出 JSON,重试后网关降级为纯文本回复。日志里 `degraded: true`。换个说法再问,或用 `--record` 录下来反馈 |
 
 ## 9. 清理

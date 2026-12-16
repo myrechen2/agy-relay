@@ -50,9 +50,9 @@ flowchart LR
 `%USERPROFILE%\.codex\config.toml`(注意:项目级 `.codex/config.toml` 会忽略 provider 配置):
 
 ```toml
-model = "gemini-3.1-pro"            # 会被映射为 agy --model,见 §6.4
+model = "gemini-4-hydrogen-medium"  # 会被映射为 agy --model,见 §6.4
 model_provider = "agyrelay"
-model_context_window = 200000       # 避免 "Model metadata not found" 回退值,数值待定
+model_context_window = 64000        # 网关提示上限约 180 KB,见 §6.1;Codex 片段另设 model_auto_compact_token_limit = 50000
 
 [model_providers.agyrelay]
 name = "agy relay"
@@ -350,7 +350,7 @@ Reply now with the JSON object for your next step.
 - **Codex 的系统提示保留原文**(它定义了 Codex 的工作方式),外层加 `relay_role` 覆盖"你是谁、能做什么"。
 - 对 Codex 系统提示中"你可以直接运行命令"等表述,以 `relay_role` 明确"所有动作都通过 tool_calls 请 Codex 执行"来消解冲突。
 - 工具结果过长时截断(可配,默认单条 32 KB,保留头尾)。
-- **整份提示硬上限 180,000 字节**(S0 实测 agy 对约 190,000 字节以上的 stdin 消息直接截断并回复"消息被截断")。超出时从最旧的工具结果开始截短,仍超出则返回 `invalid_request` 错误。
+- **整份提示硬上限 180,000 字节**(S0 实测 agy 对约 190,000 字节以上的 stdin 消息直接截断并回复"消息被截断")。超出时从最旧的工具结果开始截短到 1 KB(最新一条工具结果保持原样),仍超出则省略最旧的对话项,并在转录稿开头加一条说明;日志记 `conversation cut to fit agy input limit`。Codex 配置片段同时设 `model_context_window = 64000`、`model_auto_compact_token_limit = 50000`,让 Codex 先于网关压缩历史(Codex 按我们回报的 usage 计算,其中含 agy 自身约 11k 的系统提示)。(T12 实现于 `src/prompt/render.ts`)
 - 若 Spike 显示 stdin 单行长度有上限,改为:提示写入隔离目录的 `prompt.md`,stdin 只发"请阅读 prompt.md 并按 schema 回答"(这会要求 agy 使用只读文件工具,需评估)。[待 Spike]
 
 ### 6.2 工具调用 JSON 契约(M3/M4)

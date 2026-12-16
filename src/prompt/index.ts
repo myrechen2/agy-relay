@@ -15,7 +15,9 @@ export { applyToolAllowlist } from './tools.js';
 export { buildContractSchema, contractSchemaHash, writeContractSchema } from './schema.js';
 export type { ContractSchemaOptions, WrittenSchema } from './schema.js';
 export {
+  DEFAULT_MAX_PROMPT_BYTES,
   DEFAULT_TOOL_RESULT_MAX_BYTES,
+  SHRUNK_TOOL_RESULT_BYTES,
   defaultImagePlaceholder,
   escapeEmbedded,
   renderPrompt,

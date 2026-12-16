@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parseAgyLine } from '../../../src/backend/index.js';
 import type { AgyEvent, AgyResult } from '../../../src/types/index.js';
-import { auditEvent, pathParams, type AuditOptions } from '../../../src/guard/index.js';
+import { auditEvent, isPlanArtifactWrite, pathParams, type AuditOptions } from '../../../src/guard/index.js';
 
 const win: AuditOptions = {
   workspaceRoot: 'C:\\Users\\dev\\AppData\\Local\\agy-relay\\ws',
@@ -141,5 +144,52 @@ describe('pathParams', () => {
     expect(pathParams('{"path":"x"}')).toEqual(['x']);
     expect(pathParams('not json')).toEqual([]);
     expect(pathParams(undefined)).toEqual([]);
+  });
+});
+
+describe('auditEvent on real agy 1.5.32 samples (spike S0 run 2)', () => {
+  const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../fixtures/agy/1.5.32');
+  const root = 'C:\\Users\\<USER>\\AppData\\Local\\Temp';
+  const verdicts = (name: string, onToolUse: 'warn' | 'abort' = 'warn') =>
+    readFileSync(path.join(dir, `${name}.stdout.ndjson`), 'utf8')
+      .split('\n')
+      .map((l) => parseAgyLine(l))
+      .filter((e): e is NonNullable<typeof e> => e !== null && e !== undefined)
+      .map((e) => auditEvent(e, { workspaceRoot: root, onToolUse, pathApi: path.win32 }))
+      .filter((v) => !v.ok);
+
+  it('the plan file agy writes under ~/.gemini/antigravity-cli/brain is expected', () => {
+    expect(verdicts('hello-plan-writes-plan-artifact', 'abort')).toEqual([]);
+  });
+
+  it('reading an image saved in the isolated dir (runtime name read_file) is allowed', () => {
+    expect(verdicts('image-via-file-plan', 'abort')).toEqual([]);
+  });
+
+  it('a command agy denied itself is a warning, never an abort, once denied', () => {
+    const v = verdicts('writeguard-plan-denied');
+    expect(v.map((x) => !x.ok && x.reason)).toEqual([
+      'step 2: agy used tool run_command',
+      'step 2: agy tried tool run_command; agy denied it',
+      'agy attempted denied action(s): Bash',
+    ]);
+    expect(v.every((x) => !x.ok && x.severity === 'warn')).toBe(true);
+  });
+
+  it('writes anywhere else are still violations', () => {
+    expect(isPlanArtifactWrite('write_file', { Path: 'C:\\repo\\src\\a.ts' })).toBe(false);
+    expect(
+      isPlanArtifactWrite('write_file', {
+        Path: 'C:\\Users\\u\\.gemini\\antigravity-cli\\brain\\c1\\plan.md',
+      }),
+    ).toBe(true);
+    expect(
+      isPlanArtifactWrite('write_file', { Path: 'C:\\Users\\u\\.gemini\\antigravity-cli\\brain\\c1\\x.ps1' }),
+    ).toBe(false);
+    expect(
+      isPlanArtifactWrite('run_command', {
+        Path: 'C:\\Users\\u\\.gemini\\antigravity-cli\\brain\\c1\\plan.md',
+      }),
+    ).toBe(false);
   });
 });

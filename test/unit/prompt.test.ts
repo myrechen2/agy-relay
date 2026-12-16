@@ -6,6 +6,7 @@ import {
   applyToolAllowlist,
   buildContractSchema,
   contractSchemaHash,
+  DEFAULT_MAX_PROMPT_BYTES,
   escapeEmbedded,
   renderPrompt,
   truncateMiddle,
@@ -291,5 +292,65 @@ describe('contract schema', () => {
     const results = await Promise.all([1, 2, 3, 4].map(() => writeContractSchema(dir, schema)));
     expect(new Set(results.map((r) => r.path)).size).toBe(1);
     expect(readdirSync(dir)).toEqual([path.basename(results[0]!.path)]);
+  });
+});
+
+describe('renderPrompt prompt budget (spike S0 run 2: agy truncates above ~190 KB)', () => {
+  const big = (n: number) => 'x'.repeat(n);
+  function longRequest(results: number, each: number): CanonicalRequest {
+    const turns: CanonicalRequest['turns'] = [{ kind: 'user', parts: [{ type: 'text', text: 'start' }] }];
+    for (let i = 1; i <= results; i++) {
+      turns.push({
+        kind: 'tool_call',
+        callId: `c${i}`,
+        name: 'exec_command',
+        argumentsJson: '{"cmd":"cat"}',
+      });
+      turns.push({
+        kind: 'tool_result',
+        callId: `c${i}`,
+        parts: [{ type: 'text', text: `result-${i} ${big(each)}` }],
+      });
+    }
+    turns.push({ kind: 'user', parts: [{ type: 'text', text: 'latest question' }] });
+    return smallRequest({ turns });
+  }
+
+  it('defaults to a 180,000 byte cap', () => {
+    expect(DEFAULT_MAX_PROMPT_BYTES).toBe(180_000);
+  });
+
+  it('leaves prompts under the cap alone', () => {
+    const r = renderPrompt(longRequest(3, 1_000));
+    expect(r.shrunkToolResults).toBe(0);
+    expect(r.omittedTurns).toBe(0);
+  });
+
+  it('shrinks the oldest tool results first and keeps the newest one whole', () => {
+    const r = renderPrompt(longRequest(10, 30_000), { toolResultMaxBytes: 0 });
+    expect(r.bytes).toBeLessThanOrEqual(DEFAULT_MAX_PROMPT_BYTES);
+    expect(r.shrunkToolResults).toBeGreaterThan(0);
+    expect(r.omittedTurns).toBe(0);
+    expect(r.text).toContain(`result-10 ${big(30_000)}`);
+    expect(r.text).not.toContain(`result-1 ${big(2_000)}`);
+    expect(r.text).toContain('latest question');
+  });
+
+  it('leaves out the oldest items when shrinking is not enough, with a note', () => {
+    const r = renderPrompt(longRequest(400, 2_000), { maxPromptBytes: 100_000 });
+    expect(r.bytes).toBeLessThanOrEqual(100_000);
+    expect(r.omittedTurns).toBeGreaterThan(0);
+    expect(r.text).toContain('earlier parts of this conversation were left out');
+    expect(r.text).toContain('latest question');
+    expect(r.text).not.toContain('<user_message>\nstart\n</user_message>');
+    // the kept part starts with a tool call, never with an orphaned tool result
+    const conv = r.text.slice(r.text.indexOf('<conversation>'));
+    const afterNote = conv.slice(conv.indexOf('</user_message>') + '</user_message>\n'.length);
+    expect(afterNote.startsWith('<tool_result')).toBe(false);
+  });
+
+  it('maxPromptBytes <= 0 disables the cap', () => {
+    const r = renderPrompt(longRequest(10, 30_000), { toolResultMaxBytes: 0, maxPromptBytes: 0 });
+    expect(r.bytes).toBeGreaterThan(DEFAULT_MAX_PROMPT_BYTES);
   });
 });

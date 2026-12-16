@@ -13,7 +13,7 @@
  */
 export { createGuard, MARKER_FILE, SETTINGS_FILE } from './guard.js';
 export type { GuardLogger, GuardOptions, WorkspaceGuard } from './guard.js';
-export { auditEvent, pathParams, DEFAULT_READ_ONLY_TOOLS } from './audit.js';
+export { auditEvent, pathParams, isPlanArtifactWrite, DEFAULT_READ_ONLY_TOOLS } from './audit.js';
 export type { AuditOptions } from './audit.js';
 export { guardArgs, findForbiddenArgs, assertSafeAgyArgs } from './args.js';
 export type { ArgProblem } from './args.js';

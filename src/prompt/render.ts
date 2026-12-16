@@ -16,6 +16,8 @@ export interface RenderOptions {
   toolResultMaxBytes?: number;
   /** Correction from the contract module on a retry; rendered after the output rules. */
   repairNote?: string;
+  /** Upper bound for the whole prompt in UTF-8 bytes. Default DEFAULT_MAX_PROMPT_BYTES, <= 0 disables. */
+  maxPromptBytes?: number;
   /**
    * How an image appears in the transcript. The media module (T15) will save images to the
    * isolated directory and return a file reference; until then a placeholder is used.
@@ -33,9 +35,19 @@ export interface RenderedPrompt {
   truncatedToolResults: number;
   /** Number of image parts in the conversation. */
   images: number;
+  /** Tool results cut further to fit maxPromptBytes. */
+  shrunkToolResults: number;
+  /** Oldest conversation items left out to fit maxPromptBytes. */
+  omittedTurns: number;
 }
 
 export const DEFAULT_TOOL_RESULT_MAX_BYTES = 32_768;
+
+/**
+ * Largest prompt sent to agy. agy 1.5.32 truncates stdin messages above about 190,000 bytes ("Your message was
+ * truncated", spike S0 run 2); keep a margin.
+ */
+export const DEFAULT_MAX_PROMPT_BYTES = 180_000;
 
 const TAGS = [
   'relay_role',
@@ -136,85 +148,160 @@ function renderParts(parts: readonly ContentPart[], renderImage: (p: ImagePart) 
   return { text: out.join('\n'), images };
 }
 
-interface ConversationRender {
+interface Block {
   text: string;
+  bytes: number;
   images: number;
-  truncated: number;
+  /** Tool results only: the full text and the name, so the block can be re-rendered smaller. */
+  toolResult?: { callId: string; name: string | undefined; full: string; truncated: boolean };
 }
 
-function renderConversation(
+function renderToolResult(callId: string, name: string | undefined, body: string): string {
+  const nameAttr = name === undefined ? '' : ` name="${attr(name)}"`;
+  return `<tool_result id="${attr(callId)}"${nameAttr}>\n${escapeEmbedded(body)}\n</tool_result>`;
+}
+
+function block(text: string, images = 0, toolResult?: Block['toolResult']): Block {
+  const b: Block = { text, bytes: utf8Bytes(text), images };
+  if (toolResult) b.toolResult = toolResult;
+  return b;
+}
+
+function renderBlocks(
   turns: readonly CanonicalItem[],
   maxBytes: number,
   renderImage: (p: ImagePart) => string,
-): ConversationRender {
+): Block[] {
   const callNames = new Map<string, string>();
   for (const t of turns) if (t.kind === 'tool_call') callNames.set(t.callId, t.name);
 
-  let images = 0;
-  let truncated = 0;
-  const blocks: string[] = [];
-  for (const t of turns) {
+  return turns.map((t) => {
     switch (t.kind) {
       case 'user': {
         const r = renderParts(t.parts, renderImage);
-        images += r.images;
-        blocks.push(`<user_message>\n${escapeEmbedded(r.text)}\n</user_message>`);
-        break;
+        return block(`<user_message>\n${escapeEmbedded(r.text)}\n</user_message>`, r.images);
       }
       case 'assistant':
-        blocks.push(`<assistant_message>\n${escapeEmbedded(t.text)}\n</assistant_message>`);
-        break;
+        return block(`<assistant_message>\n${escapeEmbedded(t.text)}\n</assistant_message>`);
       case 'tool_call':
-        blocks.push(
+        return block(
           `<tool_call id="${attr(t.callId)}" name="${attr(t.name)}">${escapeEmbedded(t.argumentsJson)}</tool_call>`,
         );
-        break;
       case 'tool_result': {
         const r = renderParts(t.parts, renderImage);
-        images += r.images;
         const cut = truncateMiddle(r.text, maxBytes);
-        if (cut !== r.text) truncated++;
         const name = callNames.get(t.callId);
-        const nameAttr = name === undefined ? '' : ` name="${attr(name)}"`;
-        blocks.push(
-          `<tool_result id="${attr(t.callId)}"${nameAttr}>\n${escapeEmbedded(cut)}\n</tool_result>`,
-        );
-        break;
+        return block(renderToolResult(t.callId, name, cut), r.images, {
+          callId: t.callId,
+          name,
+          full: r.text,
+          truncated: cut !== r.text,
+        });
       }
     }
+  });
+}
+
+/** Size a tool result is cut to when the whole prompt is over budget. */
+export const SHRUNK_TOOL_RESULT_BYTES = 1_024;
+
+const OMITTED_NOTE =
+  "<user_message>\n[agy-relay: earlier parts of this conversation were left out to fit the model's input limit. Ask Codex to re-read anything you need.]\n</user_message>";
+
+interface FitResult {
+  blocks: Block[];
+  shrunk: number;
+  omitted: number;
+}
+
+/**
+ * Makes the conversation fit in `budget` bytes (docs/spike S0 run 2: agy truncates input above about
+ * 190,000 bytes). First cuts tool results to SHRUNK_TOOL_RESULT_BYTES, oldest first and never the newest one;
+ * then leaves out the oldest items, keeping at least the last one.
+ */
+function fitBlocks(blocks: Block[], budget: number): FitResult {
+  const out = [...blocks];
+  // +1 per block for the joining newline.
+  let total = out.reduce((n, b) => n + b.bytes + 1, 0);
+  let shrunk = 0;
+  if (total <= budget) return { blocks: out, shrunk, omitted: 0 };
+
+  const lastResult = out.map((b) => b.toolResult !== undefined).lastIndexOf(true);
+  for (let i = 0; i < out.length && total > budget; i++) {
+    const b = out[i]!;
+    if (!b.toolResult || i === lastResult || b.bytes <= SHRUNK_TOOL_RESULT_BYTES + 200) continue;
+    const small = block(
+      renderToolResult(
+        b.toolResult.callId,
+        b.toolResult.name,
+        truncateMiddle(b.toolResult.full, SHRUNK_TOOL_RESULT_BYTES),
+      ),
+      b.images,
+      { ...b.toolResult, truncated: true },
+    );
+    total += small.bytes - b.bytes;
+    out[i] = small;
+    shrunk++;
   }
-  const body = blocks.length > 0 ? blocks.join('\n') : '(empty)';
-  return { text: `<conversation>\n${body}\n</conversation>`, images, truncated };
+  if (total <= budget) return { blocks: out, shrunk, omitted: 0 };
+
+  const note = utf8Bytes(OMITTED_NOTE) + 1;
+  let omitted = 0;
+  while (out.length - omitted > 1 && total + note > budget) {
+    total -= out[omitted]!.bytes + 1;
+    omitted++;
+  }
+  // A tool result must not lose its call: start at a non-result item when possible.
+  while (omitted < out.length - 1 && out[omitted]!.toolResult) {
+    total -= out[omitted]!.bytes + 1;
+    omitted++;
+  }
+  const kept = out.slice(omitted);
+  return { blocks: [block(OMITTED_NOTE), ...kept], shrunk, omitted };
 }
 
 /** Renders the whole prompt. Pure: the same request and options always give the same text. */
 export function renderPrompt(req: CanonicalRequest, opts: RenderOptions = {}): RenderedPrompt {
   const maxBytes = opts.toolResultMaxBytes ?? DEFAULT_TOOL_RESULT_MAX_BYTES;
+  const maxPromptBytes = opts.maxPromptBytes ?? DEFAULT_MAX_PROMPT_BYTES;
   const renderImage = opts.renderImage ?? defaultImagePlaceholder;
 
-  const sections: string[] = [`<relay_role>\n${RELAY_ROLE}\n</relay_role>`];
-
+  const head: string[] = [`<relay_role>\n${RELAY_ROLE}\n</relay_role>`];
   const system = req.systemTexts.filter((s) => s.trim().length > 0);
   if (system.length > 0) {
-    sections.push(`<codex_system>\n${escapeEmbedded(system.join('\n\n'))}\n</codex_system>`);
+    head.push(`<codex_system>\n${escapeEmbedded(system.join('\n\n'))}\n</codex_system>`);
   }
+  head.push(renderTools(req.tools));
 
-  sections.push(renderTools(req.tools));
-  const conv = renderConversation(req.turns, maxBytes, renderImage);
-  sections.push(conv.text);
-  sections.push(outputRules(req.tools, req.allowParallel));
-
+  const tail: string[] = [outputRules(req.tools, req.allowParallel)];
   if (opts.repairNote && opts.repairNote.trim().length > 0) {
-    sections.push(`<repair_note>\n${escapeEmbedded(opts.repairNote.trim())}\n</repair_note>`);
+    tail.push(`<repair_note>\n${escapeEmbedded(opts.repairNote.trim())}\n</repair_note>`);
   }
-  sections.push('Reply now with the JSON object for your next step.');
+  tail.push('Reply now with the JSON object for your next step.');
 
-  const text = sections.join('\n\n');
+  let blocks = renderBlocks(req.turns, maxBytes, renderImage);
+  let shrunk = 0;
+  let omitted = 0;
+  if (maxPromptBytes > 0) {
+    // Fixed parts + "<conversation>\n" + "\n</conversation>" + the "\n\n" separators between sections.
+    const fixed =
+      utf8Bytes(head.join('\n\n')) +
+      utf8Bytes(tail.join('\n\n')) +
+      utf8Bytes('<conversation>\n\n</conversation>') +
+      4;
+    const fit = fitBlocks(blocks, maxPromptBytes - fixed);
+    ({ blocks, shrunk, omitted } = fit);
+  }
+
+  const body = blocks.length > 0 ? blocks.map((b) => b.text).join('\n') : '(empty)';
+  const text = [...head, `<conversation>\n${body}\n</conversation>`, ...tail].join('\n\n');
   return {
     text,
     bytes: utf8Bytes(text),
     sha256: createHash('sha256').update(text).digest('hex'),
-    truncatedToolResults: conv.truncated,
-    images: conv.images,
+    truncatedToolResults: blocks.filter((b) => b.toolResult?.truncated).length,
+    images: blocks.reduce((n, b) => n + b.images, 0),
+    shrunkToolResults: shrunk,
+    omittedTurns: omitted,
   };
 }
