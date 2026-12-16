@@ -52,6 +52,17 @@ describe('createGuard().prepare', () => {
     expect(existsSync(b.cwd)).toBe(false);
   });
 
+  it('prepare() of the same session waits for a removal in flight', async () => {
+    const guard = createGuard(config({ workspaceRoot: root }));
+    const a = await guard.prepare('s1');
+    const disposing = a.dispose(); // not awaited: removal is in flight
+    const b = await guard.prepare('s1');
+    await disposing;
+    expect(existsSync(b.settingsPath)).toBe(true);
+    await b.dispose();
+    expect(existsSync(b.cwd)).toBe(false);
+  });
+
   it('refuses a workspace root inside a git repository', async () => {
     mkdirSync(path.join(tmp, '.git'));
     const guard = createGuard(config({ workspaceRoot: root }));

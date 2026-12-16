@@ -44,12 +44,18 @@ export interface OneShotBackendOptions {
   maxLineChars?: number;
   /** How much of stderr is kept for error messages. Default 4096 characters. */
   stderrTailChars?: number;
+  /**
+   * Extra check of the final agy argv (without prefixArgs) right before every spawn; throw to refuse.
+   * The composition root passes the guard's assertSafeAgyArgs, so the guard has the last word on flags.
+   */
+  checkArgs?: (args: readonly string[]) => void;
 }
 
 type StopReason = 'timeout' | 'abort' | 'callback' | 'linger';
 
 export class OneShotBackend implements AgyBackend {
-  private readonly opts: Required<Omit<OneShotBackendOptions, 'utilityCwd'>> & { utilityCwd?: string };
+  private readonly opts: Required<Omit<OneShotBackendOptions, 'utilityCwd' | 'checkArgs'>> &
+    Pick<OneShotBackendOptions, 'utilityCwd' | 'checkArgs'>;
 
   constructor(options: OneShotBackendOptions) {
     this.opts = {
@@ -69,6 +75,7 @@ export class OneShotBackend implements AgyBackend {
   async run(spec: AgyRunSpec, onEvent: (e: AgyEvent) => void): Promise<AgyResult> {
     if (spec.signal.aborted) throw abortReason(spec.signal);
     const args = buildRunArgs(spec, this.opts.extraArgs);
+    this.opts.checkArgs?.(args);
     const child = this.spawn(args, spec.cwd);
     const closed = whenClosed(child);
     await waitForSpawn(child, this.opts.agyPath);
@@ -201,6 +208,7 @@ export class OneShotBackend implements AgyBackend {
 
   private async utility(args: string[]): Promise<{ stdout: string; stderr: string }> {
     assertSafeArgs(args);
+    this.opts.checkArgs?.(args);
     const cwd = this.opts.utilityCwd ?? path.join(os.tmpdir(), 'agy-relay-util');
     mkdirSync(cwd, { recursive: true });
     const child = this.spawn(args, cwd);

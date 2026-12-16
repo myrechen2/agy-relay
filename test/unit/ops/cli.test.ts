@@ -79,10 +79,10 @@ describe('runCli', () => {
     expect(startServer.mock.calls[1]?.[0].apiKey).toBe(ctx?.apiKey);
   });
 
-  it('serve without a server (before T10) exits 1 with a clear message', async () => {
+  it('serve without a server wired in exits 1 with a clear message', async () => {
     const a = io();
     expect(await runCli(['serve'], a.value)).toBe(1);
-    expect(a.err()).toContain('T10');
+    expect(a.err()).toContain('startServer missing');
   });
 
   it('serve exits 1 when the server fails, logging the error', async () => {

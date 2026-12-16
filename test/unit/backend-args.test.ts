@@ -106,3 +106,30 @@ describe('stdinLineFor', () => {
     expect(JSON.parse(l)).toEqual({ event: 'user', message: { content: prompt } });
   });
 });
+
+describe('backend argv vs guard', () => {
+  it('buildRunArgs contains every flag guardArgs asks for and passes assertSafeAgyArgs', async () => {
+    const { guardArgs, assertSafeAgyArgs } = await import('../../src/guard/index.js');
+    const spec = {
+      prompt: 'x',
+      cwd: '/tmp/ws/s',
+      mode: 'plan' as const,
+      sandbox: true,
+      settingsPath: '/tmp/ws/s/relay-settings.json',
+      jsonSchemaPath: '/tmp/ws/s/contract.schema.json',
+      timeoutMs: 1000,
+      signal: new AbortController().signal,
+    };
+    const argv = buildRunArgs(spec);
+    const g = guardArgs(spec);
+    for (let i = 0; i < g.length; i++) {
+      const flag = g[i]!;
+      if (!flag.startsWith('--')) continue;
+      const at = argv.indexOf(flag);
+      expect(at, flag).toBeGreaterThanOrEqual(0);
+      const value = g[i + 1];
+      if (value !== undefined && !value.startsWith('--')) expect(argv[at + 1]).toBe(value);
+    }
+    expect(() => assertSafeAgyArgs(argv)).not.toThrow();
+  });
+});
