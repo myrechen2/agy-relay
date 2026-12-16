@@ -55,6 +55,14 @@ describe('runCli', () => {
     expect(rec).toEqual({ enabled: true, dir: path.join(tmp, 'recs') });
   });
 
+  it('--backend selects the agy backend; unknown kinds are config errors', async () => {
+    const a = io();
+    expect(await runCli(['config', '--backend', 'acp'], a.value)).toBe(0);
+    expect((JSON.parse(a.out()) as { agy: { backend: string } }).agy.backend).toBe('acp');
+    const b = io();
+    expect(await runCli(['config', '--backend', 'http'], b.value)).toBe(2);
+  });
+
   it('reports config errors with exit code 2', async () => {
     const a = io();
     expect(await runCli(['config', '--host', '0.0.0.0'], a.value)).toBe(2);

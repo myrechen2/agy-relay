@@ -143,7 +143,7 @@ event: response.completed        data: {"response":{"id":"resp_x","usage":{...}}
 | M11 | ops | `src/ops/` | 配置加载、日志与脱敏、录制/回放、配额查询、CLI 入口 | M1 |
 | M12 | testkit | `test/kit/` | fake-agy(按 fixture 回放 NDJSON 的假可执行文件)、Codex 请求 fixture、E2E 脚本 | M1 |
 
-> 后续扩展:M5 的 `SessionPoolBackend`(常驻 stream-json 进程)与 `AcpBackend`(ACP stdio)作为同一接口的新实现,不影响其他模块。
+> 后续扩展:M5 的 `SessionPoolBackend`(常驻 stream-json 进程)与 `AcpBackend`(ACP stdio,T17 已实现,实验,见 §6.12)作为同一接口的新实现,不影响其他模块。
 
 ---
 
@@ -486,6 +486,20 @@ Reply now with the JSON object for your next step.
 - `agy.exe` 路径:配置项 → `where agy` → 常见安装路径。
 - 隔离目录路径避免空格与非 ASCII 字符(早期 agy 版本对此是否敏感待验证)。
 
+### 6.12 ACP 后端(T17,实验)
+
+配置 `"agy": { "backend": "acp" }` 时,组合根改用 `AcpBackend`(`src/backend/acp.ts`),其余模块不变。
+
+- **进程**:一个常驻 `agy acp` 进程(工作目录为 `<tmp>/agy-relay-util`,不是用户仓库),首次请求时启动并 `initialize`(协议版本 1,声明不提供 fs 与 terminal 能力)。空闲 10 分钟或用满 100 个会话后关闭,下次请求再启动;网关关闭时一起关掉。进程意外退出时,本次请求得到 ERROR 结果(带 stderr),下次请求换新进程。
+- **每个请求一个会话**:`session/new {cwd: 隔离目录, mcpServers: []}` → plan 模式用 `session/set_mode` → 选模型 → `session/prompt`(一个文本块,以 `/` 开头时加前缀)→ 收 `session/update` → 结果 `{stopReason, usage}` → `session/close`(agy 声明了 `sessionCapabilities.close`)。
+- **事件映射**:`agent_message_chunk` → `agent_response` 步骤;`tool_call`/`tool_call_update` → `tool` 步骤(工具名优先取 `_meta` 里的名字,否则 `read` 记为 `read_file`,其他记为 `acp_<kind>`,守卫照常审计);`usage_update` 的 `_meta.antigravity.turnUsage` 作为用量后备。`response` 取最后一条 agent 消息,契约模块从文本中解析 JSON(ACP 没有 `--json-schema`,提示本身已写明 JSON 格式)。
+- **权限**:`session/request_permission` 一律选拒绝项(`reject_once`,没有就回 `cancelled`),并记入 `deniedActions`;唯一例外是所有位置都在本会话隔离目录内的 `read`(读网关保存的图片,§6.8)。
+- **取消**:Codex 断开、超时或守卫中止时发 `session/cancel`,5 秒内没结束就杀掉整个进程。
+- **模型**:agy 在 `session/new` 里给出两种方式:`configOptions` 的 `model`(系列名,如 `gemini-4-hydrogen`)+ `thought_level`(`low`/`medium`/`high`/`xhigh`),以及 `models.availableModels`(完整 ID)。网关把完整 ID 拆成系列 + 强度,用 `session/set_config_option` 设置;agy 拒绝时退回 `session/set_model`;agy 没提供的模型直接以 "unknown model" 结束,不发提示。`effort` 映射到 `thought_level`(`none`→`low`,`max`→`xhigh`)。
+- **与一次性模式的差别**:没有 `--sandbox`、`--settings`、`--json-schema`;隔离靠空的隔离目录、拒绝所有权限请求和守卫审计。`agy.extraArgs` 不生效。
+
+已验证(S0 第 2 次实跑,`test/fixtures/agy/1.5.32/acp-hello.log.json`):`initialize`、`session/new` 的结果、纯文本一轮的更新序列与 `session/prompt` 结果。**未验证**:`set_mode`/`set_config_option`/`set_model` 是否生效、`tool_call` 的字段、是否发 `request_permission`、`session/cancel`、`session/close`。测试用 fake-agy 的 `acp` 场景(`test/kit/fake-agy/README.md`)。
+
 ### 6.11 安全
 
 - 只监听 `127.0.0.1`;启动时若未提供密钥则生成随机密钥并打印配置片段。
@@ -541,6 +555,6 @@ agy-relay/
 3. 一次性启动 agy 的冷启动耗时是多少(决定是否需要常驻进程)?第三方报告极简提示整轮约 18 秒。
 4. stdin 单条消息能否承载 50 KB 以上的提示?
 5. agy 是否会加载用户全局规则 / 仓库的 AGENTS.md?隔离目录能否避免?
-6. agy 的 ACP 服务端是否支持图片块、是否会发 `session/request_permission`?
+6. agy 的 ACP 服务端是否支持图片块、是否会发 `session/request_permission`?(S0:`promptCapabilities.image=true`;纯文本一轮没有权限请求;其余见 §6.12 未验证项)
 7. 额度耗尽时 `result.error` 的确切文案。
 8. 系统提示开销:一次"只回答 hi"的调用,`usage.input_tokens` 是多少?

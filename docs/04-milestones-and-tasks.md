@@ -83,4 +83,5 @@ T9、T10、T11 由主线整合。每条工作线以 PR 交付,PR 必须附单元
 - ✅ T13 [安装与使用指南](06-user-guide-windows.md);T14 录制模式(`--record`)与回放工具(`test/kit/replay.ts`)。
 - ✅ T12 完成(S0 第 2 次实跑):提示硬上限 180,000 字节(先截短旧工具结果,再省略最旧对话项);守卫认运行时工具名 `read_file`/`write_file`,plan 模式写入 `~/.gemini/antigravity-cli/brain/…/*.md` 视为正常,agy 自己拒绝的命令只告警;命令被拒后空回答会带"请改用 tool_calls"的说明重试;默认模型改为带强度后缀的完整 ID(`gemini-4-hydrogen-medium`),Codex 片段加自动压缩阈值。
 - ✅ T15 图片:落盘到隔离目录、按路径引用,只保留最近 3 张;`view_image` 往返有集成测试。
-- ⏳ 下一步:M3 的 T17 ACP 后端。
+- ✅ T17 ACP 后端(实验):`"agy": { "backend": "acp" }` 启用,一个常驻 `agy acp` 进程、每个请求一个会话,权限请求一律拒绝,取消走 `session/cancel`(设计 §6.12)。模型/模式选择、工具调用与权限请求的真实格式待在 Windows 上用真实 agy 验证。
+- ⏳ 下一步:用真实 agy 试用两种后端(M2/E1、E2),对比 ACP 与一次性模式的延迟,再定 M4 评估。

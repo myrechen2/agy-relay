@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OneShotBackend } from '../../src/backend/index.js';
+import { AcpBackend, OneShotBackend } from '../../src/backend/index.js';
 import { assertSafeAgyArgs } from '../../src/guard/index.js';
 import { listen } from '../../src/http/index.js';
 import type { RunningServer } from '../../src/http/index.js';
@@ -123,13 +123,21 @@ export async function startRelay(opts: HarnessOptions = {}): Promise<RelayHarnes
       logs.push({ level, msg, fields });
     };
   const logger = { debug: mk('debug'), info: mk('info'), warn: mk('warn'), error: mk('error') };
-  const backend = new OneShotBackend({
-    ...fake.backendOptions(),
-    extraArgs: config.agy.extraArgs,
-    checkArgs: assertSafeAgyArgs,
-    postResultGraceMs: 2_000,
-    killGraceMs: 500,
-  });
+  const backend =
+    config.agy.backend === 'acp'
+      ? new AcpBackend({
+          ...fake.backendOptions(),
+          checkArgs: assertSafeAgyArgs,
+          killGraceMs: 500,
+          cancelGraceMs: 1_000,
+        })
+      : new OneShotBackend({
+          ...fake.backendOptions(),
+          extraArgs: config.agy.extraArgs,
+          checkArgs: assertSafeAgyArgs,
+          postResultGraceMs: 2_000,
+          killGraceMs: 500,
+        });
   const server = await listen({
     config,
     apiKey: TEST_KEY,

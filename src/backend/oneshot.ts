@@ -22,6 +22,7 @@ import { parseAgyLine } from './events.js';
 import { DEFAULT_MAX_LINE_CHARS, LineSplitter } from './ndjson.js';
 import type { SplitItem } from './ndjson.js';
 import { killTree, spawnNoShell, waitForSpawn } from './process.js';
+import { TailBuffer, abortReason, lastLine } from './util.js';
 
 export interface OneShotBackendOptions {
   /** agy executable: a path, or a name looked up on PATH (`agy` finds agy.exe on Windows). */
@@ -360,29 +361,4 @@ function whenClosed(child: ChildProcess, drainMs = 2_000): Promise<number | null
       }, drainMs).unref();
     });
   });
-}
-
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException('The agy run was aborted', 'AbortError');
-}
-
-function lastLine(text: string): string | undefined {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  return lines[lines.length - 1];
-}
-
-/** Keeps only the last `max` characters appended. */
-class TailBuffer {
-  private text = '';
-  constructor(private readonly max: number) {}
-  append(s: string): void {
-    this.text += s;
-    if (this.text.length > this.max * 2) this.text = this.text.slice(-this.max);
-  }
-  toString(): string {
-    return this.text.length > this.max ? this.text.slice(-this.max) : this.text;
-  }
 }

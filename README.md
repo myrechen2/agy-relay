@@ -1,6 +1,6 @@
 # agy-relay
 
-> 状态:**M1 完成**:网关可运行,已用真实 Codex CLI + 假 agy(fake-agy)跑通工具调用往返;真实 agy 的效果待 Spike S0 第 2 次实跑。安装使用见 [docs/06-user-guide-windows.md](docs/06-user-guide-windows.md)。
+> 状态:**M1 完成,M3 功能已合入**:网关可运行,已用真实 Codex CLI + 假 agy(fake-agy)跑通工具调用往返;Spike S0 两次实跑的结论已落实到代码(T12);图片按文件传给 agy(T15);录制/回放(T14);实验性 ACP 后端(T17)。真实 agy 上的效果待试用(M2)。安装使用见 [docs/06-user-guide-windows.md](docs/06-user-guide-windows.md)。
 
 agy-relay 是一个运行在本机(Windows)的"透明中间人"网关:让开源的 **Codex CLI** 把一个本地地址当作 OpenAI 兼容的模型提供方,网关再把每一次模型请求转交给官方 **Google Antigravity CLI(`agy.exe`)**,拿到 Gemini 的回答后翻译回 OpenAI **Responses API** 格式(包括工具调用)。工具始终由 Codex 自己执行,agy 只负责"想",不负责"做"。
 
@@ -34,10 +34,10 @@ Antigravity 附加条款第 6 条 (b) 款明确禁止"repurposing the Antigravit
 1. **Codex 只支持 Responses API**:`wire_api = "chat"` 已在 2026 年移除。网关必须实现 `POST /v1/responses` 的流式 SSE 子集。我们已用 Codex 0.178.0 实测跑通一次"工具调用 → Codex 执行 → 带结果再次请求"的往返。
 2. **后端传输**:MVP 用"每个请求一次性启动 `agy --input-format stream-json --output-format stream-json`,通过 stdin 送一条消息",全量回放历史;常驻进程和 ACP 作为后续优化(见 ADR-001)。
 3. **双代理冲突**:不能只靠提示词。agy 运行在一个空的隔离工作目录里(看不到你的仓库),叠加 `--mode plan`、不给自动批准、`--sandbox`、提示词约束和事件流监控(见 ADR-003)。
-4. **图片**:stream-json 输入只接受文本块。图片需落盘为临时文件让 agy 读取,或改走 ACP,需 Spike 验证。Codex CLI 不是桌面控制代理,这项优先级低。
+4. **图片**:stream-json 输入只接受文本块。网关把图片落盘到隔离目录,让 agy 在 plan 模式下用 `read_file` 打开(S0 已验证,T15)。
 5. **延迟与配额是最大短板**:第三方实测 agy 跑一个极简提示整轮约 18 秒,而 Codex 一个任务会发十几到几十次模型请求,每次都消耗 AI Pro 额度并带着 agy 自身的系统提示开销。
 
 ## 下一步
 
-1. 在你的 Windows 机器上完成 Spike S0 第 2 次实跑(已登录、能拿到模型回答),确认 plan 模式拦截、`--json-schema`、冷启动耗时。
-2. 按[使用指南](docs/06-user-guide-windows.md)接上真实 agy 试用(M2),跑 E1、E2。进度见[里程碑](docs/04-milestones-and-tasks.md)。
+1. 按[使用指南](docs/06-user-guide-windows.md)接上真实 agy 试用(M2),跑 E1、E2。
+2. 试用实验性 ACP 后端(指南 §6.2,配合 `--record`),确认模型选择、权限请求和取消在真实 agy 上的表现,对比两种后端的延迟。进度见[里程碑](docs/04-milestones-and-tasks.md)。

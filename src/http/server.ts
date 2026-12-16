@@ -5,7 +5,7 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
-import { OneShotBackend } from '../backend/index.js';
+import { AcpBackend, OneShotBackend } from '../backend/index.js';
 import { createRelayCore } from '../core/index.js';
 import type { CoreLogger, Recorder, RelayCore } from '../core/index.js';
 import { assertSafeAgyArgs, createGuard } from '../guard/index.js';
@@ -17,7 +17,10 @@ export interface ServerOptions {
   config: RelayConfig;
   apiKey: string;
   logger?: CoreLogger & { addSecret?(value: string): void };
-  /** Default: a OneShotBackend for config.agy.path whose argv the guard checks before every spawn. */
+  /**
+   * Default: per config.agy.backend, a OneShotBackend or an AcpBackend for config.agy.path whose argv the guard
+   * checks before every spawn. A backend with a close() method is closed when the server closes.
+   */
   backend?: AgyBackend;
   recorder?: Recorder;
   /** Overrides config.listen.port (0 = pick a free port). */
@@ -38,6 +41,10 @@ const silent: CoreLogger = { debug() {}, info() {}, warn() {}, error() {} };
 const STALE_WORKSPACE_MS = 24 * 60 * 60 * 1000;
 
 export function defaultBackend(config: RelayConfig): AgyBackend {
+  if (config.agy.backend === 'acp') {
+    // `agy acp` takes no run flags; agy.extraArgs apply to the one-shot backend only.
+    return new AcpBackend({ agyPath: config.agy.path, checkArgs: assertSafeAgyArgs });
+  }
   return new OneShotBackend({
     agyPath: config.agy.path,
     extraArgs: config.agy.extraArgs,
@@ -66,6 +73,12 @@ export async function listen(opts: ServerOptions): Promise<RunningServer> {
     logger,
     ...(recorder ? { recorder } : {}),
   });
+  if (config.agy.backend === 'acp') {
+    logger.warn(
+      'agy.backend is "acp": experimental (T17), model and mode selection are not verified with agy yet',
+    );
+    if (config.agy.extraArgs.length > 0) logger.warn('agy.extraArgs are ignored with agy.backend "acp"');
+  }
   if (!config.models['*']) {
     logger.warn(
       'no default model: add "models": { "*": { "agyModel": "<agy model id, e.g. gemini-4-hydrogen-medium>" } } to the config; until then Codex model names go to agy --model as they are',
@@ -115,6 +128,10 @@ export async function listen(opts: ServerOptions): Promise<RunningServer> {
         server.close(() => resolve());
         // Open SSE streams would hold close() forever; their requests abort and kill agy.
         server.closeAllConnections?.();
+      }).then(async () => {
+        // A long-lived backend (ACP) owns an agy process that must not outlive the server.
+        const closable = backend as Partial<{ close(): Promise<void> }>;
+        if (typeof closable.close === 'function') await closable.close.call(backend).catch(() => {});
       })),
   };
 }

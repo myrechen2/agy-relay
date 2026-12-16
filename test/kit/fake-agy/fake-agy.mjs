@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { setInterval } from 'node:timers';
+import { clearTimeout, setInterval, setTimeout } from 'node:timers';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const SUBCOMMANDS = new Set([
@@ -113,7 +113,16 @@ function claimFile(prefix) {
 }
 
 function saveRecord() {
-  if (recordPath) fs.writeFileSync(recordPath, JSON.stringify(record, null, 1));
+  if (!recordPath) return;
+  const text = JSON.stringify(record, null, 1);
+  // Write-then-rename so a reader never sees a half-written record (ACP records are rewritten often).
+  const tmp = `${recordPath}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, recordPath);
+  } catch {
+    fs.writeFileSync(recordPath, text);
+  }
 }
 
 async function finish(code) {
@@ -192,6 +201,237 @@ async function runSteps(scenario, vars) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// `agy acp`: a fake ACP agent (JSON-RPC 2.0, one message per line). Shapes follow the real agy 1.5.32 session in
+// test/fixtures/agy/1.5.32/acp-hello.log.json; tool calls, permission requests and cancel follow the ACP spec
+// (not yet seen from the real agy). Scenario key `acp`, format in README.md.
+
+const DEFAULT_ACP_MODELS = ['fake-model-low', 'fake-model-medium', 'fake-model-high'];
+
+function defaultSessionResult() {
+  return {
+    sessionId: '{{sessionId}}',
+    models: {
+      availableModels: DEFAULT_ACP_MODELS.map((m) => ({ modelId: m, name: m })),
+      currentModelId: 'fake-model-high',
+    },
+    modes: {
+      currentModeId: 'default',
+      availableModes: ['default', 'accept-edits', 'plan'].map((id) => ({ id, name: id })),
+    },
+    configOptions: [
+      {
+        id: 'model',
+        type: 'select',
+        currentValue: 'fake-model',
+        options: [{ value: 'fake-model', name: 'Fake' }],
+      },
+      {
+        id: 'thought_level',
+        type: 'select',
+        currentValue: 'high',
+        options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })),
+      },
+      {
+        id: 'mode',
+        type: 'select',
+        currentValue: 'default',
+        options: ['default', 'accept-edits', 'plan'].map((value) => ({ value, name: value })),
+      },
+    ],
+  };
+}
+
+const DEFAULT_ACP_TURN = {
+  steps: [
+    { update: { sessionUpdate: 'usage_update', used: 0, size: 1048576 } },
+    {
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '{{prompt}}' },
+        messageId: 'step-1',
+      },
+    },
+    {
+      result: {
+        stopReason: 'end_turn',
+        usage: {
+          inputTokens: 10,
+          outputTokens: 2,
+          cachedReadTokens: 0,
+          cachedWriteTokens: 0,
+          thoughtTokens: 1,
+          totalTokens: 12,
+        },
+      },
+    },
+  ],
+};
+
+async function runAcp(spec) {
+  record.acp = { received: [], sessions: [] };
+  const vars = { cwd: process.cwd(), pid: process.pid };
+  for (const line of spec.startStderr ?? []) await write(process.stderr, substitute(line, vars) + '\n');
+  if (spec.exitOnStart !== undefined) return finish(spec.exitOnStart);
+  if (spec.hangOnStart) {
+    saveRecord();
+    setInterval(() => {}, 1 << 30);
+    return new Promise(() => {});
+  }
+
+  let nextId = 1;
+  let turnIndex = 0;
+  const waiting = new Map(); // our request id -> resolve
+  const sessions = new Map(); // sessionId -> { cwd, cancel: () => void }
+  const methodOverrides = spec.methods ?? {};
+
+  const send = (msg) => write(process.stdout, JSON.stringify(msg) + '\n');
+  const notify = (sessionId, update) =>
+    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } });
+  const ask = (method, params) =>
+    new Promise((resolve) => {
+      const id = `agent-${nextId++}`;
+      waiting.set(id, resolve);
+      void send({ jsonrpc: '2.0', id, method, params });
+    });
+
+  async function playTurn(id, params) {
+    const sessionId = params.sessionId;
+    const session = sessions.get(sessionId);
+    if (!session)
+      return send({ jsonrpc: '2.0', id, error: { code: -32602, message: `unknown session ${sessionId}` } });
+    const turns = spec.turns ?? [DEFAULT_ACP_TURN];
+    // Counted across processes (like `runs`), so a turn that exits is not replayed by the next process.
+    const n = recordDir ? claimFile('acp-turn').index : turnIndex++;
+    const turn = turns[Math.min(n, turns.length - 1)];
+    const prompt = (params.prompt ?? []).map((b) => (b.type === 'text' ? b.text : `[${b.type}]`)).join('');
+    const tv = { ...vars, cwd: session.cwd, sessionId, prompt, promptLength: prompt.length };
+    let cancelled = false;
+    let wake = () => {};
+    session.cancel = () => {
+      cancelled = !turn.ignoreCancel;
+      wake();
+    };
+    const pause = (ms) =>
+      new Promise((resolve) => {
+        const t = setTimeout(resolve, ms);
+        wake = () => {
+          clearTimeout(t);
+          resolve();
+        };
+      });
+    for (const step of turn.steps ?? []) {
+      if (cancelled) break;
+      if ('update' in step) await notify(sessionId, substitute(step.update, tv));
+      else if ('requestPermission' in step) {
+        const answer = await ask('session/request_permission', {
+          sessionId,
+          ...substitute(step.requestPermission, tv),
+        });
+        session.permissionAnswers.push(answer);
+        saveRecord();
+      } else if ('sleepMs' in step) await pause(step.sleepMs);
+      else if ('stderr' in step) await write(process.stderr, substitute(step.stderr, tv) + '\n');
+      else if ('exit' in step) return finish(step.exit);
+      else if ('hang' in step) await new Promise(() => {});
+      else if ('error' in step) return send({ jsonrpc: '2.0', id, error: substitute(step.error, tv) });
+      else if ('result' in step) return send({ jsonrpc: '2.0', id, result: substitute(step.result, tv) });
+      else throw new Error(`fake-agy: unknown acp step ${JSON.stringify(step)}`);
+    }
+    if (cancelled) return send({ jsonrpc: '2.0', id, result: { stopReason: 'cancelled' } });
+    return send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+  }
+
+  async function handle(msg) {
+    record.acp.received.push(msg);
+    saveRecord();
+    if (msg.method === undefined) {
+      waiting.get(msg.id)?.(msg.result ?? { error: msg.error });
+      waiting.delete(msg.id);
+      return;
+    }
+    const { id, method, params = {} } = msg;
+    if (method === 'session/cancel') {
+      sessions.get(params.sessionId)?.cancel?.();
+      return;
+    }
+    if (id === undefined) return;
+    const override = methodOverrides[method];
+    if (override?.error) return send({ jsonrpc: '2.0', id, error: override.error });
+    if (override?.sleepMs) await sleep(override.sleepMs);
+    switch (method) {
+      case 'initialize':
+        return send({
+          jsonrpc: '2.0',
+          id,
+          result: override?.result ?? {
+            protocolVersion: 1,
+            agentCapabilities: {
+              loadSession: true,
+              promptCapabilities: { image: true, audio: true, embeddedContext: true },
+              sessionCapabilities: { close: {} },
+            },
+            agentInfo: { name: 'fake-agy ACP', version: '0.0.0' },
+            authMethods: [],
+          },
+        });
+      case 'session/new': {
+        const sessionId = `fake-session-${sessions.size + 1}`;
+        const entry = {
+          sessionId,
+          cwd: params.cwd,
+          mcpServers: params.mcpServers,
+          calls: [],
+          permissionAnswers: [],
+        };
+        sessions.set(sessionId, entry);
+        record.acp.sessions.push(entry);
+        saveRecord();
+        const result = substitute(override?.result ?? defaultSessionResult(), {
+          ...vars,
+          sessionId,
+          cwd: params.cwd,
+        });
+        return send({ jsonrpc: '2.0', id, result });
+      }
+      case 'session/prompt':
+        return playTurn(id, params);
+      case 'session/set_mode':
+      case 'session/set_model':
+      case 'session/set_config_option':
+      case 'session/close': {
+        sessions.get(params.sessionId)?.calls.push({ method, params });
+        saveRecord();
+        return send({ jsonrpc: '2.0', id, result: override?.result ?? {} });
+      }
+      default:
+        return send({ jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${method}` } });
+    }
+  }
+
+  let buffer = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk;
+    let i;
+    while ((i = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, i).trim();
+      buffer = buffer.slice(i + 1);
+      if (!line) continue;
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        void fail(1, 'acp: invalid JSON on stdin');
+        return;
+      }
+      handle(msg).catch((err) => fail(70, err?.stack ?? String(err)));
+    }
+  });
+  await new Promise((resolve) => process.stdin.on('end', resolve));
+  return finish(0);
+}
+
 async function main() {
   if (recordDir) {
     fs.mkdirSync(recordDir, { recursive: true });
@@ -205,6 +445,7 @@ async function main() {
   }
 
   let scenario = loadScenario();
+  if (subcommand === 'acp') return runAcp(scenario.acp ?? {});
   if (subcommand) {
     scenario = scenario.subcommands?.[subcommand] ?? DEFAULT_SUBCOMMANDS[subcommand];
     if (!scenario) return fail(1, `subcommand ${subcommand} is not simulated`);

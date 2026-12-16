@@ -36,6 +36,7 @@ Options:
   --host <host>       Listen address (loopback only)
   --port <port>       Listen port
   --agy <path>        Path to agy / agy.exe
+  --backend <kind>    oneshot (default) | acp (experimental: one long-lived \`agy acp\` process)
   --model <name>      Model name to put in the Codex config snippet
   --log-level <lvl>   debug | info | warn | error (default info)
   --log-prompts       Log prompt text (off by default; otherwise only length and hash)
@@ -60,6 +61,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         host: { type: 'string' },
         port: { type: 'string' },
         agy: { type: 'string' },
+        backend: { type: 'string' },
         model: { type: 'string' },
         'log-level': { type: 'string' },
         'log-prompts': { type: 'boolean' },
@@ -100,7 +102,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       ...(values.port !== undefined ? { port: Number(values.port) } : {}),
     };
   }
-  if (values.agy !== undefined) overrides.agy = { path: values.agy };
+  if (values.agy !== undefined || values.backend !== undefined) {
+    overrides.agy = {
+      ...(values.agy !== undefined ? { path: values.agy } : {}),
+      // Validated with the rest of the config (agy.backend).
+      ...(values.backend !== undefined ? { backend: values.backend as RelayConfig['agy']['backend'] } : {}),
+    };
+  }
   if (values['log-prompts']) overrides.logPrompts = true;
   if (values.record || values['record-dir'] !== undefined) {
     overrides.record = {
@@ -165,6 +173,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     listen: `${config.listen.host}:${config.listen.port}`,
     keySource: key.source,
     agyPath: config.agy.path,
+    backend: config.agy.backend,
     mode: config.agy.mode,
     logPrompts: config.logPrompts,
   });
