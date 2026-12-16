@@ -1,6 +1,6 @@
 # ADR-001 · agy 后端传输方式:MVP 采用"一次性 headless + stdin stream-json"
 
-- 状态:提议(待 Spike S0 结果确认)
+- 状态:已接受(2026-12-16,依据 S0 第 2 次实跑修订)
 - 日期:2026-12-16
 
 ## 背景
@@ -48,3 +48,4 @@ B 与 C 作为同一 `AgyBackend` 接口的后续实现:
 ## 修订记录
 
 - 2026-12-16:[S0 第 1 次实跑](../spike/S0-run1-2026-12-16.md)没有拿到成功回答,冷启动数据无效(90 秒 init 疑似网络问题导致模型目录拉取超时)。命令行去掉 `--disable-slash-commands`(会让 plan 失效)和 `--settings`,`--model` 改为必填。另外确认了两条后端必须处理的输出:登录失效时 stderr 的 `Authentication required`(需立即杀进程),以及 `AGY_ERROR: {json}`(退出码 3,带 `retryable`)。传输方式的决定仍待第 2 次实跑。
+- 2026-12-16(第 2 次实跑,[记录](../spike/S0-run2-2026-12-16.md)):冷启动实测约 **3.5 秒**,一次性模式整轮 10–15 秒;常驻进程后续轮次 4–7 秒;ACP 一轮 4.6 秒,并且支持图片块、`session/request_permission`、`session/cancel`、`_meta.antigravity.systemPrompt.append`、按轮的 usage。**决定**:MVP 保持一次性后端(已实现,可用);**ACP 后端(T17)提前到 M3**,作为首选优化;常驻 stream-json 方案(B)不再单独实现,因为 ACP 同样省掉启动开销,而且多出图片、权限和取消能力。stdin 提示的硬上限约 190,000 字节(超出会被 agy 截断),网关侧限制为 180,000 字节。

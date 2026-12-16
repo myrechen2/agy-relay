@@ -333,7 +333,13 @@ const probes = {
   async cancel() {
     const r = await runAgy('cancel', [...BASE, '--mode', 'plan'], {
       cwd: tmpDir('cancel'), stdinLines: [userLine('Write a 3000-word essay about the history of bridges.')], keepOpen: true,
-      onLine: (ev, _l, api) => { if (ev?.event === 'step_update' && ev.step_update?.text_delta && !api._killed) { api._killed = true; setTimeout(() => api.kill(), 2000); } },
+      // Kill a fixed 3 s after init (run 2: answers may arrive without text_delta), and close
+      // stdin if a result shows up first so agy cannot sit waiting for the next turn.
+      onLine: (ev, _l, api) => {
+        if (ev?.event === 'init' && !api._killed) { api._killed = true; setTimeout(() => api.kill(), 3000); }
+        if (ev?.event === 'result') api.end();
+      },
+      timeoutMs: 120000,
     });
     let leftovers = null;
     if (IS_WIN) leftovers = spawnSync('tasklist', ['/FI', 'IMAGENAME eq agy.exe'], { encoding: 'utf8' }).stdout;

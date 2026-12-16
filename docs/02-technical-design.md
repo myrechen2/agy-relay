@@ -350,6 +350,7 @@ Reply now with the JSON object for your next step.
 - **Codex 的系统提示保留原文**(它定义了 Codex 的工作方式),外层加 `relay_role` 覆盖"你是谁、能做什么"。
 - 对 Codex 系统提示中"你可以直接运行命令"等表述,以 `relay_role` 明确"所有动作都通过 tool_calls 请 Codex 执行"来消解冲突。
 - 工具结果过长时截断(可配,默认单条 32 KB,保留头尾)。
+- **整份提示硬上限 180,000 字节**(S0 实测 agy 对约 190,000 字节以上的 stdin 消息直接截断并回复"消息被截断")。超出时从最旧的工具结果开始截短,仍超出则返回 `invalid_request` 错误。
 - 若 Spike 显示 stdin 单行长度有上限,改为:提示写入隔离目录的 `prompt.md`,stdin 只发"请阅读 prompt.md 并按 schema 回答"(这会要求 agy 使用只读文件工具,需评估)。[待 Spike]
 
 ### 6.2 工具调用 JSON 契约(M3/M4)
@@ -415,6 +416,9 @@ Reply now with the JSON object for your next step.
 
 ### 6.4 模型与推理强度映射
 
+> S0 实测(agy 1.5.32):模型 ID 自带强度后缀,例如 `gemini-4-hydrogen-medium`、`gemini-4-neon-high`;`--model` 必须用完整 ID,plan 模式下不传会直接报错。默认模型建议 `gemini-4-hydrogen-medium`(用户实测较快)。可用列表里还有 `claude-*-5-5-*` 和 `gemini-pro-orchestrator-*`。
+
+
 - 配置表 `models: { "<codex 模型名>": { agyModel: "<agy models 中的名称>", effort?: "..." } }`。查找顺序:精确名称 → `"*"` 条目(默认模型)→ 原样传给 `--model`。agy 不认识会直接报错(不会静默回退)。
 - **总是传 `--model`**:S0 实测 plan 模式缺少模型会以 3 退出(`plan model not specified`)。建议在配置里写 `"*": { "agyModel": "<agy models 里的名字>" }`。
 - `reasoning.effort` 若存在则覆盖配置中的 effort。
@@ -452,7 +456,10 @@ Reply now with the JSON object for your next step.
 - 组装点是 `src/http/server.ts` 的 `listen()`:`OneShotBackend` 的 `checkArgs` 接 guard 的 `assertSafeAgyArgs`,每次启动 agy 前再检查一遍 argv;启动时后台跑 `agy login --status`,未登录只打警告。CLI 入口 `src/cli.ts` 是唯一把 ops 和 http 接起来的文件。
 - 端点:`POST /v1/responses`、`GET /v1/models`(配置别名 + `agy models`,缓存 5 分钟,失败时只列别名)、`GET /relay/usage`(`agy usage` 子命令,缓存 60 秒;网关从不传 `-p`)、`GET /healthz`(无需密钥)。
 
-### 6.8 图片(M8,P2)
+### 6.8 图片(M8,M3)
+
+> S0 实测:stream-json 图片块直接报错 `stream input content block type "image" is not supported (only "text")`;图片文件放进工作目录后,plan 模式下 agy 用 `read_file` 读图并正确识别。因此采用方案 A;ACP 后端(T17)声明 `promptCapabilities.image=true`,可直接发图片块。
+
 
 - 来源:`input` 中 user 消息的 `input_image`,以及 `view_image` 工具结果里的 `input_image`(data URL)[已验证格式]。
 - stream-json 输入只接受文本块,其他块类型会让会话直接报错退出。方案 A:解码后写入隔离目录 `img/<sha256>.png`,在转录稿中写 `[IMAGE file=img/xxx.png]`,让 agy 用只读的文件查看工具读取(守卫白名单允许)。方案 B:ACP 后端若声明 `promptCapabilities.image`,直接发送图片块。[待 Spike 决定]
