@@ -92,6 +92,10 @@ curl.exe -H "Authorization: Bearer $env:AGY_RELAY_KEY" http://127.0.0.1:8787/rel
 
 `/relay/usage` 返回 `agy usage` 的原始输出,用来查看 AI Pro 剩余额度。
 
+## 6.1 图片
+
+Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本次请求的隔离目录(`ws\<会话>\img\`),agy 在 plan 模式下打开文件查看。只传最近 3 张,更早的换成文字说明;请求结束后连同隔离目录一起删除。
+
 ## 7. 日志、录制与隐私
 
 - 日志是每行一个 JSON,打印到网关终端的 stderr。默认不记录提示原文,只记长度和哈希;`authorization` 头和密钥永远不出现在日志里。

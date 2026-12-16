@@ -1,6 +1,7 @@
 /**
  * Integration tests I1–I12 (docs/03 §4): real HTTP server + relay-core + OneShotBackend + fake-agy.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -388,6 +389,36 @@ describe('real agy 1.5.32 samples (spike S0 run 2)', () => {
     expect(h.runs()[1]!.stdin).toContain('it was denied');
     expect(last(res.events).type).toBe('response.completed');
     expect(h.logs.some((l) => l.level === 'error')).toBe(false);
+  });
+});
+
+describe('images (T15)', () => {
+  it('view_image output is saved in the isolated dir; agy may read it even in abort mode', async () => {
+    const body = codexBody('05-view_image-followup-with-input_image.json');
+    const items = (body.input as { type: string; output?: unknown }[]).find(
+      (i) => i.type === 'function_call_output',
+    )!;
+    const url = (items.output as { image_url: string }[])[0]!.image_url;
+    const data = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+    const file = `${createHash('sha256').update(data).digest('hex').slice(0, 32)}.png`;
+    h = await startRelay({
+      scenario: {
+        steps: [
+          INIT,
+          toolStep('read_file', { Path: `{{cwd}}${path.sep}img${path.sep}${file}` }),
+          result({ message: 'The image is red.', tool_calls: [] }),
+        ],
+      },
+      config: { guard: { onToolUse: 'abort' } },
+    });
+    const res = await h.post(body);
+    expect(h.runs()).toHaveLength(1);
+    const msg = doneItems(res.events)[0] as OutputMessageItem;
+    expect(msg.content[0]!.text).toBe('The image is red.');
+    const prompt = (JSON.parse(h.runs()[0]!.stdinLines[0]!) as { message: { content: string } }).message
+      .content;
+    expect(prompt).toContain(`img/${file}`);
+    expect(prompt).toContain('You may open those image files');
   });
 });
 

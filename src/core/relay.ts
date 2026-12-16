@@ -13,6 +13,7 @@ import type { CodecWarning, IdSource } from '../codec/index.js';
 import { classifyAgyFailure, createContractParser, degradedDecision } from '../contract/index.js';
 import { createGuard } from '../guard/index.js';
 import type { WorkspaceGuard } from '../guard/index.js';
+import { prepareImages } from '../media/index.js';
 import {
   applyToolAllowlist,
   buildContractSchema,
@@ -350,6 +351,13 @@ export function createRelayCore(opts: RelayCoreOptions): RelayCore {
       isolation.cwd,
       buildContractSchema(req.tools, { allowParallel: req.allowParallel }),
     );
+    const images = await prepareImages(req, isolation.cwd);
+    if (images.saved.length > 0 || images.skipped > 0) {
+      log.debug('images prepared for agy', {
+        saved: images.saved.map((i) => ({ file: i.relPath, bytes: i.bytes })),
+        skipped: images.skipped,
+      });
+    }
     const { agyModel, effort } = resolveModel(config, req.model, req.effort);
     const maxAttempts = 1 + config.contract.maxRetries;
     let repair: string | undefined;
@@ -359,6 +367,8 @@ export function createRelayCore(opts: RelayCoreOptions): RelayCore {
       hooks.onAttempt();
       const prompt = renderPrompt(req, {
         toolResultMaxBytes: config.contract.toolResultMaxBytes,
+        renderImage: images.renderImage,
+        imagesAsFiles: images.saved.length > 0,
         ...(repair ? { repairNote: repair } : {}),
       });
       rec.prompt(attempt, prompt.text);

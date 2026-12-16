@@ -465,6 +465,8 @@ Reply now with the JSON object for your next step.
 - stream-json 输入只接受文本块,其他块类型会让会话直接报错退出。方案 A:解码后写入隔离目录 `img/<sha256>.png`,在转录稿中写 `[IMAGE file=img/xxx.png]`,让 agy 用只读的文件查看工具读取(守卫白名单允许)。方案 B:ACP 后端若声明 `promptCapabilities.image`,直接发送图片块。[待 Spike 决定]
 - 默认只保留最近 N 张图片(可配,默认 3),更早的替换为文字占位,控制上下文与额度。
 
+实现说明(T15):`src/media` 的 `prepareImages(req, cwd)` 在每次请求准备好隔离目录后,把 user 消息和工具结果里的图片解码写入 `img/<sha256 前 32 位>.<扩展名>`(按内容去重,支持 png/jpeg/gif/webp,单张上限 20 MB),转录稿里写相对路径和绝对路径。只有确实保存了图片时,`output_rules` 才加一条"可以打开这些图片文件,且只能打开这些"。守卫对隔离目录内的 `read_file` 不告警(运行时名称,S0 第 2 次实跑)。隔离目录在请求结束时连同图片一起删除。
+
 ### 6.9 配额与并发
 
 - 并发上限默认 1(全局信号量),多余请求排队;排队超时返回 `rate_limit_exceeded`。
