@@ -1,0 +1,27 @@
+{
+  "description": "Echo the received prompt as the response (stdin round-trip checks)",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "result",
+        "result": {
+          "conversation_id": "conv-fake-1",
+          "status": "SUCCESS",
+          "response": "{{prompt}}"
+        }
+      }
+    }
+  ],
+  "exitCode": 0
+}

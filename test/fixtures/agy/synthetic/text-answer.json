@@ -1,0 +1,75 @@
+{
+  "description": "I1: plain text answer through the JSON contract, no tool calls",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "step_update",
+        "step_update": {
+          "conversation_id": "conv-fake-1",
+          "step_index": 0,
+          "state": "DONE",
+          "step_type": "user_input"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "step_update",
+        "step_update": {
+          "conversation_id": "conv-fake-1",
+          "step_index": 1,
+          "state": "ACTIVE",
+          "step_type": "agent_response",
+          "text_delta": "{\"message\":\"Hello"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "step_update",
+        "step_update": {
+          "conversation_id": "conv-fake-1",
+          "step_index": 1,
+          "state": "DONE",
+          "step_type": "agent_response",
+          "text_delta": " from fake agy\",\"tool_calls\":[]}"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "result",
+        "result": {
+          "conversation_id": "conv-fake-1",
+          "status": "SUCCESS",
+          "response": "{\"message\":\"Hello from fake agy\",\"tool_calls\":[]}",
+          "structured_output": {
+            "message": "Hello from fake agy",
+            "tool_calls": []
+          },
+          "usage": {
+            "input_tokens": 1200,
+            "output_tokens": 40,
+            "thinking_tokens": 10,
+            "cache_read_tokens": 0,
+            "total_tokens": 1250
+          },
+          "num_turns": 1,
+          "duration_seconds": 1.5
+        }
+      }
+    }
+  ],
+  "exitCode": 0
+}

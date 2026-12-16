@@ -1,0 +1,29 @@
+{
+  "description": "agy prints its result but does not exit; the backend must stop it after a grace period",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "result",
+        "result": {
+          "conversation_id": "conv-fake-1",
+          "status": "SUCCESS",
+          "response": "done"
+        }
+      }
+    },
+    {
+      "hang": true
+    }
+  ]
+}

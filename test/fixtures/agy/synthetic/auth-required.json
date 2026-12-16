@@ -1,0 +1,9 @@
+{
+  "description": "agy is not logged in: no events at all, a message on stderr, exit 1",
+  "steps": [
+    {
+      "stderr": "Error: authentication required. Run 'agy login' first."
+    }
+  ],
+  "exitCode": 1
+}

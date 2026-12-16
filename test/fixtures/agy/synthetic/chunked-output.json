@@ -1,0 +1,27 @@
+{
+  "description": "NDJSON lines split across writes, CRLF endings, a non-JSON line and a multi-byte character split across writes",
+  "steps": [
+    {
+      "raw": "{\"event\":\"init\",\"conversation_id\":\"conv-fake-1\",\"init\":{\"tools\":[],\"permission"
+    },
+    {
+      "sleepMs": 30
+    },
+    {
+      "raw": "_mode\":\"request-review\"}}\r\n"
+    },
+    {
+      "raw": "Loading agent...\n"
+    },
+    {
+      "raw": "{\"event\":\"result\",\"result\":{\"conversation_id\":\"conv-fake-1\",\"status\":\"SUCCESS\",\"response\":\"你好"
+    },
+    {
+      "sleepMs": 30
+    },
+    {
+      "raw": "，世界\"}}\r\n"
+    }
+  ],
+  "exitCode": 0
+}

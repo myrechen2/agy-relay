@@ -1,0 +1,74 @@
+{
+  "description": "I9: agy uses one of its own tools before answering (the guard must notice)",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "step_update",
+        "step_update": {
+          "conversation_id": "conv-fake-1",
+          "step_index": 1,
+          "state": "ACTIVE",
+          "step_type": "tool",
+          "tool_name": "list_dir",
+          "tool_info": {
+            "name": "list_dir",
+            "parameters": {
+              "DirectoryPath": "{{cwd}}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "step_update",
+        "step_update": {
+          "conversation_id": "conv-fake-1",
+          "step_index": 1,
+          "state": "DONE",
+          "step_type": "tool",
+          "tool_name": "list_dir",
+          "tool_info": {
+            "name": "list_dir",
+            "output": "(empty)"
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "result",
+        "result": {
+          "conversation_id": "conv-fake-1",
+          "status": "SUCCESS",
+          "response": "{\"message\":\"The directory is empty.\",\"tool_calls\":[]}",
+          "structured_output": {
+            "message": "The directory is empty.",
+            "tool_calls": []
+          },
+          "usage": {
+            "input_tokens": 1200,
+            "output_tokens": 40,
+            "thinking_tokens": 10,
+            "cache_read_tokens": 0,
+            "total_tokens": 1250
+          },
+          "num_turns": 1,
+          "duration_seconds": 1.5
+        }
+      }
+    }
+  ],
+  "exitCode": 0
+}
