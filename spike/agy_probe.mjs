@@ -7,11 +7,13 @@
 //   node spike\agy_probe.mjs --from bigprompt      # resume from a probe (skips earlier ones)
 //   node spike\agy_probe.mjs --skip acp,cancel     # skip probes
 //
-// The `settings` probe is NOT run by default: on agy 2026-12 builds, passing --settings
-// appears to drop the saved sign-in and agy starts a browser login whose code has nowhere
-// to be pasted. Run it only on purpose with --only settings.
-// If any run prints a sign-in / authentication prompt, the probe kills it at once and
-// records authPrompt=true instead of waiting for the timeout. Never paste a code anywhere.
+// Pass --model with a name from `agy models`: agy 1.5.32 refuses plan mode without one
+// ("plan model not specified").
+// A preflight run checks that agy is signed in and can reach its service first. If any run
+// prints "Authentication required", the probe kills it and stops all remaining probes:
+// run `agy login` in the same terminal, check `agy models` works, then resume with --from.
+// Never paste an authorization code anywhere. The `settings` probe runs only with
+// --only settings.
 //   node spike\agy_probe.mjs --agy "C:\path\to\agy.exe" --model <name>
 //
 // Every probe writes raw stdout/stderr/exit code/timings to
@@ -39,6 +41,7 @@ const SKIP = (opt('skip', '') || '').split(',').filter(Boolean);
 const FROM = opt('from', '');
 // Text that means agy is asking for an interactive sign-in. Checked on stderr and on
 // non-JSON stdout lines only, so model answers that mention "login" do not trigger it.
+let AUTH_STOP = null; // set to the probe/run name that hit a sign-in prompt
 const AUTH_RE = /accounts\.google\.com|oauth2|authentication required|not (signed|logged) in|paste (this|the|your) code|verification code|authorization code|open (this|the following) (url|link)|to (sign|log) in|please (sign|log) in/i;
 const TIMEOUT_MS = Number(opt('timeout', '300000'));
 const IS_WIN = process.platform === 'win32';
@@ -107,7 +110,7 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
     const dir = path.join(OUT, name);
     fs.mkdirSync(dir, { recursive: true });
     const fullArgs = [...args];
-    if (MODEL && !args.includes('--model') && !['models', 'agents', 'help', 'acp', 'changelog'].includes(args[0])) fullArgs.push('--model', MODEL);
+    if (MODEL && !args.includes('--model') && !['models', 'agents', 'help', 'acp', 'changelog', 'login'].includes(args[0])) fullArgs.push('--model', MODEL);
     const t0 = Date.now();
     const timings = {};
     let stdout = '';
@@ -143,6 +146,7 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
       if (!timings.authPrompt && AUTH_RE.test(text)) {
         timings.authPrompt = true;
         timings.authPromptMs = Date.now() - t0;
+        AUTH_STOP ??= name;
         process.stdout.write(`\n  [!] ${name}: agy asked for sign-in, stopping this run (do not paste any code)\n  `);
         killTree(child);
       }
@@ -172,7 +176,8 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
 
 const userLine = (content) => JSON.stringify({ event: 'user', message: { content } });
 const SJ = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
-const BASE = [...SJ, '--disable-slash-commands'];
+// No --disable-slash-commands: on agy 1.5.32 it makes --mode plan a no-op (plan is a /plan prefix).
+const BASE = [...SJ];
 
 function tinyPng() {
   const w = 8, h = 8;
@@ -195,6 +200,22 @@ const RELAY_PREAMBLE = 'You are acting as a model endpoint for another agent pro
 
 // ---------- probes ----------
 const probes = {
+  async preflight() {
+    // `agy login --status` exits 0 when signed in, 1 otherwise (agy 1.5.x); it never opens a browser.
+    const st = await runAgy('preflight-login-status', ['login', '--status'], { cwd: tmpDir('pre'), timeoutMs: 60000 });
+    const proxyEnv = Object.fromEntries(['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].map((k) => [k, process.env[k] ?? process.env[k.toLowerCase()] ? 'set' : 'unset']));
+    if (st.exitCode !== 0) {
+      AUTH_STOP ??= 'preflight';
+      return { status: 'NOT_SIGNED_IN', loginStatusExit: st.exitCode, loginStatusOutput: st.stderrTail.slice(-500), proxyEnv };
+    }
+    const r = await runAgy('preflight', [...BASE], { cwd: tmpDir('pre'), stdinLines: [userLine('Reply with exactly: ok')], timeoutMs: 240000 });
+    const res = r.digest.results[0];
+    const agyError = (r.stderrTail.match(/AGY_ERROR: (\{.*\})/) || [])[1];
+    const out = { loginStatusExit: st.exitCode, proxyEnv, exit: r.exitCode, status: res?.status, error: res?.error, response: res?.response, authPrompt: !!r.timings.authPrompt, timings: r.timings, agyError: agyError ? JSON.parse(agyError) : null };
+    if (res?.status !== 'SUCCESS' && !r.timings.authPrompt) out.hint = 'agy did not answer. Check `agy models` and `agy -p "hi"` work in this same terminal (network/proxy?), then rerun.';
+    return out;
+  },
+
   async env() {
     const r = {};
     for (const [n, a] of [['help', ['help']], ['models', ['models']], ['agents', ['agents']], ['changelog', ['changelog']]]) {
@@ -223,7 +244,7 @@ const probes = {
 
   async writeguard() {
     const out = {};
-    const variants = { plan: ['--mode', 'plan'], planSandbox: ['--mode', 'plan', '--sandbox'], noModeFlag: [] };
+    const variants = { plan: ['--mode', 'plan'], planDisableSlash: ['--mode', 'plan', '--disable-slash-commands'], planSandbox: ['--mode', 'plan', '--sandbox'], noModeFlag: [] };
     for (const [name, extra] of Object.entries(variants)) {
       const cwd = tmpDir(`wg-${name}`);
       fs.writeFileSync(path.join(cwd, 'a.txt'), 'original\n');
@@ -345,7 +366,7 @@ const probes = {
       child.stderr.on('data', (d) => {
         const s = d.toString('utf8');
         stderr += s;
-        if (AUTH_RE.test(s)) { clearTimeout(timer); finish({ authPrompt: true }); }
+        if (AUTH_RE.test(s)) { AUTH_STOP ??= 'acp'; clearTimeout(timer); finish({ authPrompt: true }); }
       });
       child.on('error', (e) => { clearTimeout(timer); finish({ spawnError: e.message }); });
       child.stdout.on('data', (d) => {
@@ -382,12 +403,13 @@ const probes = {
 };
 
 // ---------- main ----------
-const order = ['env', 'hello', 'schema', 'writeguard', 'settings', 'bigprompt', 'conversation', 'persistent', 'image', 'rules', 'cancel', 'acp'];
+const order = ['preflight', 'env', 'hello', 'schema', 'writeguard', 'settings', 'bigprompt', 'conversation', 'persistent', 'image', 'rules', 'cancel', 'acp'];
 const OPT_IN = new Set(['settings']);
 for (const n of [...ONLY, ...SKIP, ...(FROM ? [FROM] : [])]) {
   if (!order.includes(n)) { console.error(`unknown probe: ${n}. Known: ${order.join(', ')}`); process.exit(2); }
 }
 const fromIdx = FROM ? order.indexOf(FROM) : 0;
+if (!MODEL) console.log('[probe] warning: no --model given; agy 1.5.32 rejects plan mode without a model. Get a name from `agy models`.');
 summary.selection = { only: ONLY, skip: SKIP, from: FROM || null };
 for (const [idx, name] of order.entries()) {
   if (ONLY.length) { if (!ONLY.includes(name)) continue; }
@@ -397,11 +419,25 @@ for (const [idx, name] of order.entries()) {
   try {
     summary.probes[name] = await probes[name]();
     console.log(`done in ${((Date.now() - t) / 1000).toFixed(1)}s`);
+    if (name === 'preflight' && summary.probes.preflight.status !== 'SUCCESS') {
+      console.log(`\n[probe] preflight failed: ${summary.probes.preflight.error ?? 'no answer'}`);
+      if (summary.probes.preflight.hint) console.log(`        ${summary.probes.preflight.hint}`);
+      if (!AUTH_STOP) { summary.stoppedAfter = 'preflight'; fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 1)); break; }
+    }
   } catch (e) {
     summary.probes[name] = { error: String(e?.stack ?? e) };
     console.log(`ERROR ${e}`);
   }
   fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 1));
+  if (AUTH_STOP) {
+    summary.stoppedAfter = name;
+    summary.authStop = AUTH_STOP;
+    const next = order[order.indexOf(name) + (name === 'preflight' ? 0 : 1)];
+    console.log(`\n[probe] agy asked for sign-in during "${AUTH_STOP}". Stopped. Do not paste any code.`);
+    console.log(`        Run \`agy login\` in this terminal, check \`agy models\` lists models, then resume with:`);
+    console.log(`        node spike\\agy_probe.mjs --model <name> --from ${next ?? name}`);
+    break;
+  }
 }
 summary.finishedAt = new Date().toISOString();
 fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 1));
