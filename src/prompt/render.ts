@@ -19,6 +19,11 @@ export interface RenderOptions {
   /** Upper bound for the whole prompt in UTF-8 bytes. Default DEFAULT_MAX_PROMPT_BYTES, <= 0 disables. */
   maxPromptBytes?: number;
   /**
+   * Images were saved as files in agy's working directory (media module) and renderImage points at them: the
+   * output rules then allow agy to open those image files, and only those.
+   */
+  imagesAsFiles?: boolean;
+  /**
    * How an image appears in the transcript. The media module (T15) will save images to the
    * isolated directory and return a file reference; until then a placeholder is used.
    */
@@ -106,10 +111,15 @@ function renderTools(tools: readonly ToolSpec[]): string {
   return `<available_tools>\n${blocks.join('\n')}\n</available_tools>`;
 }
 
-function outputRules(tools: readonly ToolSpec[], allowParallel: boolean): string {
+function outputRules(tools: readonly ToolSpec[], allowParallel: boolean, imageFiles: boolean): string {
   const rules: string[] = [
     'Output exactly one JSON object with the keys "message" and "tool_calls" and nothing else: no Markdown fences, no text before or after it.',
   ];
+  if (imageFiles) {
+    rules.push(
+      'Images in the conversation were saved as files in your working directory. You may open those image files, and only those, to look at them; this is the one exception to not using tools of your own.',
+    );
+  }
   if (tools.length === 0) {
     rules.push('No tools are available in this turn: "tool_calls" must be an empty array.');
   } else {
@@ -273,13 +283,14 @@ export function renderPrompt(req: CanonicalRequest, opts: RenderOptions = {}): R
   }
   head.push(renderTools(req.tools));
 
-  const tail: string[] = [outputRules(req.tools, req.allowParallel)];
+  let blocks = renderBlocks(req.turns, maxBytes, renderImage);
+  const imageFiles = (opts.imagesAsFiles ?? false) && blocks.some((b) => b.images > 0);
+  const tail: string[] = [outputRules(req.tools, req.allowParallel, imageFiles)];
   if (opts.repairNote && opts.repairNote.trim().length > 0) {
     tail.push(`<repair_note>\n${escapeEmbedded(opts.repairNote.trim())}\n</repair_note>`);
   }
   tail.push('Reply now with the JSON object for your next step.');
 
-  let blocks = renderBlocks(req.turns, maxBytes, renderImage);
   let shrunk = 0;
   let omitted = 0;
   if (maxPromptBytes > 0) {
