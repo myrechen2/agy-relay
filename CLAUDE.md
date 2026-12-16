@@ -9,6 +9,7 @@ Local gateway: Codex CLI (Responses API) -> agy-relay -> official `agy` CLI. Rea
 - `npm run check` – typecheck + lint + format check + tests (run before every push)
 - `npm test` / `npx vitest run test/unit/<file>` – tests
 - `npm run build` – compile to `dist/`
+- `npm run build && npm run e2e:codex -- --codex <path>` – real Codex CLI against the relay + fake-agy (not in CI)
 
 Node 22+, TypeScript (ESM, `NodeNext`; import local files with the `.js` extension).
 

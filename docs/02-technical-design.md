@@ -411,9 +411,12 @@ Reply now with the JSON object for your next step.
 
 白名单可在配置中调整。被过滤掉的工具不出现在提示里,也不在 `enum` 中。
 
+实现说明(T9):白名单**只在 relay-core 应用一次**(`core.prepare()` 调用 prompt 模块的 `applyToolAllowlist`,支持 `ns.*`);codec 解码时不传 `toolAllow`,保留全部函数工具。被过滤的工具名记在 `request received` 日志的 `droppedTools` 里。namespace 工具输出时仍是 `ns.fn` 扁平名,Codex 端的格式未验证,默认不启用。
+
 ### 6.4 模型与推理强度映射
 
-- 配置表 `models: { "<codex 模型名>": { agyModel: "<agy models 中的名称>", effort?: "..." } }`;未配置的名称原样传给 `--model`,agy 不认识会直接报错(不会静默回退)。
+- 配置表 `models: { "<codex 模型名>": { agyModel: "<agy models 中的名称>", effort?: "..." } }`。查找顺序:精确名称 → `"*"` 条目(默认模型)→ 原样传给 `--model`。agy 不认识会直接报错(不会静默回退)。
+- **总是传 `--model`**:S0 实测 plan 模式缺少模型会以 3 退出(`plan model not specified`)。建议在配置里写 `"*": { "agyModel": "<agy models 里的名字>" }`。
 - `reasoning.effort` 若存在则覆盖配置中的 effort。
 
 ### 6.5 上下文策略(M7,ADR-004)
@@ -439,6 +442,15 @@ Reply now with the JSON object for your next step.
 - 发送 `response.created` 后立即开始保活:每 10 秒一个 `response.in_progress`。
 - MVP 不做 token 级流式:agy 的 `text_delta` 是 JSON 片段,等 `result` 后一次性输出 message 的全文(一个 delta)。
 - P2 可选:增量解析 JSON,在 `message` 字段内容到达时实时转发 delta。
+
+实现说明(T9/T10):
+
+- `createRelayCore()`(`src/core/relay.ts`):`prepare(body, headers)` 解码并校验,失败抛 `RelayError('bad_request')`,HTTP 层在发出任何字节前回 400;`run(prepared, send, signal)` 先发 `response.created` 并开始保活,然后排队拿并发名额(排队期间也有保活),准备隔离目录,进入"渲染 → agy → 审计 → 解析"循环。
+- 重试:契约失败(`invalid_output`)带 `repairNote` 重试;agy 可重试错误不带 note 重试;守卫 `abort` 杀进程后带更强的禁止说明重试;都用同一个 `contract.maxRetries` 上限。用完后:契约失败降级为纯文本,agy 错误返回 `response.failed`(`server_error`,Codex 会重试整个请求),守卫中止返回 `guard_abort`。致命错误(额度、登录、未知模型、`AGY_ERROR.retryable=false`)不重试。
+- `usage` 为所有尝试之和。隔离目录先释放、再交出并发名额,避免同一会话的下一个请求写进正在删除的目录。
+- `send` 抛错或 HTTP 断开都视为客户端离开:abort 传给后端,杀 agy 进程树,不再发事件。
+- 组装点是 `src/http/server.ts` 的 `listen()`:`OneShotBackend` 的 `checkArgs` 接 guard 的 `assertSafeAgyArgs`,每次启动 agy 前再检查一遍 argv;启动时后台跑 `agy login --status`,未登录只打警告。CLI 入口 `src/cli.ts` 是唯一把 ops 和 http 接起来的文件。
+- 端点:`POST /v1/responses`、`GET /v1/models`(配置别名 + `agy models`,缓存 5 分钟,失败时只列别名)、`GET /relay/usage`(`agy usage` 子命令,缓存 60 秒;网关从不传 `-p`)、`GET /healthz`(无需密钥)。
 
 ### 6.8 图片(M8,P2)
 
