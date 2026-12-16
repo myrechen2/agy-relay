@@ -1,0 +1,28 @@
+{
+  "description": "I8: agy reports an ERROR result. The wording is a placeholder until spike question Q1 is answered",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "result",
+        "result": {
+          "conversation_id": "conv-fake-1",
+          "status": "ERROR",
+          "response": "",
+          "error": "RESOURCE_EXHAUSTED: quota exceeded for this model, try again later"
+        }
+      }
+    }
+  ],
+  "exitCode": 1
+}

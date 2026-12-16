@@ -1,0 +1,45 @@
+{
+  "description": "I2: one exec_command tool call",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "event": {
+        "event": "result",
+        "result": {
+          "conversation_id": "conv-fake-1",
+          "status": "SUCCESS",
+          "response": "{\"message\":\"Listing files.\",\"tool_calls\":[{\"name\":\"exec_command\",\"arguments_json\":\"{\\\"cmd\\\":\\\"ls -la\\\"}\"}]}",
+          "structured_output": {
+            "message": "Listing files.",
+            "tool_calls": [
+              {
+                "name": "exec_command",
+                "arguments_json": "{\"cmd\":\"ls -la\"}"
+              }
+            ]
+          },
+          "usage": {
+            "input_tokens": 1200,
+            "output_tokens": 40,
+            "thinking_tokens": 10,
+            "cache_read_tokens": 0,
+            "total_tokens": 1250
+          },
+          "num_turns": 1,
+          "duration_seconds": 1.5
+        }
+      }
+    }
+  ],
+  "exitCode": 0
+}

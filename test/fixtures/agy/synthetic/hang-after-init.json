@@ -1,0 +1,22 @@
+{
+  "description": "I6/I7 and timeouts: emits init, starts a grandchild process, then never finishes",
+  "steps": [
+    {
+      "event": {
+        "event": "init",
+        "conversation_id": "conv-fake-1",
+        "init": {
+          "cwd": "{{cwd}}",
+          "tools": ["view_file", "list_dir", "grep_search", "finish"],
+          "permission_mode": "request-review"
+        }
+      }
+    },
+    {
+      "spawnGrandchild": true
+    },
+    {
+      "hang": true
+    }
+  ]
+}
