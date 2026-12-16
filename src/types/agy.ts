@@ -3,6 +3,9 @@ import type { Effort } from './canonical.js';
 
 export type AgyMode = 'plan' | 'default';
 
+/** Which AgyBackend implementation the composition root builds (config `agy.backend`). */
+export type AgyBackendKind = 'oneshot' | 'acp';
+
 export interface AgyRunSpec {
   /** Sent on stdin as one stream-json line: {"event":"user","message":{"content": prompt}}. */
   prompt: string;

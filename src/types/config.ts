@@ -1,5 +1,5 @@
 /** Relay configuration (M11). See docs/02-technical-design.md §7. */
-import type { AgyMode, AgyBackend } from './agy.js';
+import type { AgyMode, AgyBackend, AgyBackendKind } from './agy.js';
 import type { Effort } from './canonical.js';
 
 export interface RelayConfig {
@@ -8,6 +8,11 @@ export interface RelayConfig {
   apiKeyEnv: string;
   agy: {
     path: string;
+    /**
+     * How the relay talks to agy. 'oneshot' (default, ADR-001): one `agy` process per request, stream-json.
+     * 'acp' (T17, experimental): one long-lived `agy acp` process, one ACP session per request.
+     */
+    backend: AgyBackendKind;
     mode: AgyMode;
     sandbox: boolean;
     timeoutMs: number;
@@ -36,7 +41,7 @@ export const DEFAULT_TOOL_ALLOWLIST: readonly string[] = [
 export const DEFAULT_CONFIG: RelayConfig = {
   listen: { host: '127.0.0.1', port: 8787 },
   apiKeyEnv: 'AGY_RELAY_KEY',
-  agy: { path: 'agy', mode: 'plan', sandbox: true, timeoutMs: 600_000, extraArgs: [] },
+  agy: { path: 'agy', backend: 'oneshot', mode: 'plan', sandbox: true, timeoutMs: 600_000, extraArgs: [] },
   models: {},
   tools: { allow: [...DEFAULT_TOOL_ALLOWLIST] },
   contract: { maxRetries: 1, toolResultMaxBytes: 32_768 },
