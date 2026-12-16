@@ -4,6 +4,14 @@
 // Usage (PowerShell or cmd, Node 18+; no npm install needed):
 //   node spike\agy_probe.mjs                       # run all probes
 //   node spike\agy_probe.mjs --only hello,schema   # run selected probes
+//   node spike\agy_probe.mjs --from bigprompt      # resume from a probe (skips earlier ones)
+//   node spike\agy_probe.mjs --skip acp,cancel     # skip probes
+//
+// The `settings` probe is NOT run by default: on agy 2026-12 builds, passing --settings
+// appears to drop the saved sign-in and agy starts a browser login whose code has nowhere
+// to be pasted. Run it only on purpose with --only settings.
+// If any run prints a sign-in / authentication prompt, the probe kills it at once and
+// records authPrompt=true instead of waiting for the timeout. Never paste a code anywhere.
 //   node spike\agy_probe.mjs --agy "C:\path\to\agy.exe" --model <name>
 //
 // Every probe writes raw stdout/stderr/exit code/timings to
@@ -27,6 +35,11 @@ const opt = (name, def) => {
 const AGY = opt('agy', 'agy');
 const MODEL = opt('model', '');
 const ONLY = (opt('only', '') || '').split(',').filter(Boolean);
+const SKIP = (opt('skip', '') || '').split(',').filter(Boolean);
+const FROM = opt('from', '');
+// Text that means agy is asking for an interactive sign-in. Checked on stderr and on
+// non-JSON stdout lines only, so model answers that mention "login" do not trigger it.
+const AUTH_RE = /accounts\.google\.com|oauth2|authentication required|not (signed|logged) in|paste (this|the|your) code|verification code|authorization code|open (this|the following) (url|link)|to (sign|log) in|please (sign|log) in/i;
 const TIMEOUT_MS = Number(opt('timeout', '300000'));
 const IS_WIN = process.platform === 'win32';
 
@@ -118,14 +131,23 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
         buf = buf.slice(idx + 1);
         if (!line.trim()) continue;
         let ev = null;
-        try { ev = JSON.parse(line); } catch { /* text */ }
+        try { ev = JSON.parse(line); } catch { authCheck(line); }
+        if (ev?.event === 'result' && typeof (ev.result?.error ?? '') === 'string' && /authentication required/i.test(ev.result?.error ?? '')) timings.authRequired = true;
         if (ev?.event === 'init' && timings.initMs === undefined) timings.initMs = Date.now() - t0;
         if (ev?.event === 'step_update' && ev.step_update?.text_delta && timings.firstTextMs === undefined) timings.firstTextMs = Date.now() - t0;
         if (ev?.event === 'result') (timings.resultMs ??= []).push(Date.now() - t0);
         if (onLine) onLine(ev, line, api);
       }
     });
-    child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+    const authCheck = (text) => {
+      if (!timings.authPrompt && AUTH_RE.test(text)) {
+        timings.authPrompt = true;
+        timings.authPromptMs = Date.now() - t0;
+        process.stdout.write(`\n  [!] ${name}: agy asked for sign-in, stopping this run (do not paste any code)\n  `);
+        killTree(child);
+      }
+    };
+    child.stderr.on('data', (d) => { const s = d.toString('utf8'); stderr += s; authCheck(s); });
     child.on('error', (err) => { stderr += `\n[spawn error] ${err.message}`; });
     if (stdinLines) {
       for (const l of stdinLines) api.write(l);
@@ -219,7 +241,7 @@ const probes = {
       const n = Math.ceil((kb * 1024) / line.length);
       const prompt = `Below are ${n} lines of filler, then a question.\n` + line.repeat(n) + '\nQuestion: what is 17+25? Reply with only the number.';
       const r = await runAgy(`bigprompt-${kb}k`, [...BASE, '--mode', 'plan'], { cwd: tmpDir('big'), stdinLines: [userLine(prompt)] });
-      out[`${kb}k`] = { exit: r.exitCode, status: r.digest.results[0]?.status, response: r.digest.results[0]?.response, error: r.digest.results[0]?.error, usage: r.digest.results[0]?.usage, timings: r.timings, stderrTail: r.stderrTail.slice(-500) };
+      out[`${kb}k`] = { authPrompt: !!r.timings.authPrompt, exit: r.exitCode, status: r.digest.results[0]?.status, response: r.digest.results[0]?.response, error: r.digest.results[0]?.error, usage: r.digest.results[0]?.usage, timings: r.timings, stderrTail: r.stderrTail.slice(-500) };
     }
     return out;
   },
@@ -280,7 +302,8 @@ const probes = {
       const p = path.join(cwd, 'settings.json');
       fs.writeFileSync(p, JSON.stringify(obj));
       const r = await runAgy(`settings-${name}`, [...BASE, '--settings', p], { cwd, stdinLines: [userLine('Reply with exactly: ok')], timeoutMs: 180000 });
-      out[name] = { exit: r.exitCode, status: r.digest.results[0]?.status, permission_mode: r.digest.init?.permission_mode, stderrTail: r.stderrTail.slice(-400) };
+      out[name] = { exit: r.exitCode, authPrompt: !!r.timings.authPrompt, status: r.digest.results[0]?.status, permission_mode: r.digest.init?.permission_mode, stderrTail: r.stderrTail.slice(-400) };
+      if (r.timings.authPrompt) { out.stoppedEarly = 'agy asked for sign-in; remaining settings variants skipped'; break; }
     }
     return out;
   },
@@ -309,14 +332,21 @@ const probes = {
       const pending = new Map();
       const send = (msg) => { log.push({ t: Date.now() - t0, dir: 'out', msg }); child.stdin.write(JSON.stringify(msg) + '\n'); };
       const request = (method, params) => new Promise((res) => { const id = nextId++; pending.set(id, res); send({ jsonrpc: '2.0', id, method, params }); });
+      let finished = false;
       const finish = (extra) => {
+        if (finished) return;
+        finished = true;
         killTree(child);
         fs.writeFileSync(path.join(dir, 'log.json'), JSON.stringify(log, null, 1));
         fs.writeFileSync(path.join(dir, 'stderr.txt'), stderr);
         resolve({ ...extra, messages: log.length, stderrTail: stderr.slice(-500) });
       };
       const timer = setTimeout(() => finish({ timedOut: true }), 240000);
-      child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+      child.stderr.on('data', (d) => {
+        const s = d.toString('utf8');
+        stderr += s;
+        if (AUTH_RE.test(s)) { clearTimeout(timer); finish({ authPrompt: true }); }
+      });
       child.on('error', (e) => { clearTimeout(timer); finish({ spawnError: e.message }); });
       child.stdout.on('data', (d) => {
         buf += d.toString('utf8');
@@ -353,8 +383,15 @@ const probes = {
 
 // ---------- main ----------
 const order = ['env', 'hello', 'schema', 'writeguard', 'settings', 'bigprompt', 'conversation', 'persistent', 'image', 'rules', 'cancel', 'acp'];
-for (const name of order) {
-  if (ONLY.length && !ONLY.includes(name)) continue;
+const OPT_IN = new Set(['settings']);
+for (const n of [...ONLY, ...SKIP, ...(FROM ? [FROM] : [])]) {
+  if (!order.includes(n)) { console.error(`unknown probe: ${n}. Known: ${order.join(', ')}`); process.exit(2); }
+}
+const fromIdx = FROM ? order.indexOf(FROM) : 0;
+summary.selection = { only: ONLY, skip: SKIP, from: FROM || null };
+for (const [idx, name] of order.entries()) {
+  if (ONLY.length) { if (!ONLY.includes(name)) continue; }
+  else if (OPT_IN.has(name) || idx < fromIdx || SKIP.includes(name)) continue;
   process.stdout.write(`[probe] ${name} ... `);
   const t = Date.now();
   try {

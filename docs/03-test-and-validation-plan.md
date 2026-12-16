@@ -43,7 +43,12 @@ node spike\agy_probe.mjs
 node spike\agy_probe.mjs --agy "C:\Users\<你>\AppData\Local\...\agy.exe" --model <agy models 里的名字>
 # 只跑部分:
 node spike\agy_probe.mjs --only hello,schema,writeguard
+# 从某一步续跑 / 跳过某些步骤:
+node spike\agy_probe.mjs --from bigprompt
+node spike\agy_probe.mjs --skip acp,cancel
 ```
+
+> **注意(2026-12-16 首次实跑发现)**:`settings` 探测在用户机器上让 agy 打开浏览器重新登录,登录后页面给出一个"粘贴到应用程序"的代码,但 headless 模式下没有地方可以粘贴。推测 `--settings` 覆盖了已保存的登录相关设置。因此 `settings` 改为默认不跑,只有 `--only settings` 时才执行。另外,任何一次运行只要输出登录/认证提示,脚本都会立刻停止该次运行并记录 `authPrompt=true`。**看到登录代码时不要粘贴到任何地方。**
 
 脚本只会在它自己新建的临时目录里运行 agy,结果写到 `agy-probe-results\<时间戳>\`。跑完把整个文件夹压缩发回即可。预计耗时 10–20 分钟,消耗约 15–20 轮模型调用的额度。
 
@@ -55,7 +60,7 @@ node spike\agy_probe.mjs --only hello,schema,writeguard
 | `hello` ×3 | 空目录,"只回复 hi" | **冷启动耗时**(到 init、到首个文本、到 result)、基础 token 开销(`usage.input_tokens`) | ADR-001 是否需要常驻进程;额度预估 |
 | `schema` | `--json-schema` 契约文件 + 要求调用工具 | 是否稳定产出 `structured_output`;plan 模式下是否仍给出最终 JSON;agy 是否自己去执行 `ls` | §6.2 契约;ADR-003 的模式选择 |
 | `writeguard` | 要求创建文件并执行命令;三种变体:`--mode plan`、`plan + --sandbox`、不传模式 | plan 模式是否拦住写入和命令;`denied_actions` 是否记录;不传模式时是否真的是 auto | ADR-003 核心 |
-| `settings` | `--settings` 分别写 `agentMode`、`permissions.deny`、一个不存在的键 | 哪些键被接受;未知键是否直接报错退出 | §6.6 第 4 层 |
+| `settings`(默认不跑) | `--settings` 分别写 `agentMode`、`permissions.deny`、一个不存在的键 | 哪些键被接受;未知键是否直接报错退出;**是否会丢失登录状态**(首次实跑触发了重新登录) | §6.6 第 4 层 |
 | `bigprompt` | 60 KB、200 KB 的提示经 stdin 发送 | stdin 单行长度上限;大提示的耗时与 token | §6.1 提示长度策略 |
 | `conversation` | 第一次记一个暗号,第二次用 `--conversation <id>` 追问 | 续接是否可用;第二次的 usage 是否累计 | ADR-004 增量策略 |
 | `persistent` | 一个进程里连续三轮 | 常驻模式下第 2、3 轮的耗时(省掉冷启动后的真实模型耗时) | ADR-001 方案 B 的收益 |

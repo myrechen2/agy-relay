@@ -16,7 +16,7 @@ agy 本身是完整的编码代理,自带 `run_command`、`view_file`、`write_t
 1. **隔离工作目录(主防线)**:agy 的 `cwd` 是网关专用的空目录(`%LOCALAPPDATA%\agy-relay\ws\<session>`),不传 `--add-dir`。用户仓库对 agy 不可见,代码内容只以文本形式出现在提示中(来自 Codex 的工具结果)。
 2. **显式 `--mode plan`**:`-p` 未指定模式时默认是 `auto`(会自动批准工作区编辑),必须显式覆盖。绝不使用 `--dangerously-skip-permissions`。headless 下无法获得批准的动作会被软拒绝并记入 `denied_actions`。
 3. **`--sandbox`**:终端沙箱限制。
-4. **`--settings`**:`agentMode: "plan"` 加 deny 规则(键名待 Spike 确认)。
+4. **`--settings`**:`agentMode: "plan"` 加 deny 规则(键名待 Spike 确认)。首次实跑时带 `--settings` 的运行触发了重新登录,原因查清之前默认不启用这一层。
 5. **`--disable-slash-commands`**。
 6. **提示约束**:明确"你是模型端点,所有动作通过 tool_calls 交给 Codex"。
 7. **事件审计**:监控 `step_update` 中 `step_type == "tool"` 的事件,默认记录告警,可配置为中止并重试。
