@@ -1,6 +1,6 @@
 # ADR-003 · 禁用 agy 自身工具执行:结构隔离为主,提示约束为辅
 
-- 状态:提议(待 Spike S0 结果确认)
+- 状态:已接受(2026-12-16,依据 S0 第 2 次实跑)
 - 日期:2026-12-16
 
 ## 背景("双代理冲突")
@@ -36,3 +36,4 @@ agy 本身是完整的编码代理,自带 `run_command`、`view_file`、`write_t
 ## 修订记录
 
 - 2026-12-16:根据 [S0 第 1 次实跑](../spike/S0-run1-2026-12-16.md),取消第 5 层 `--disable-slash-commands`,第 2 层增加"必须传 `--model`",第 4 层默认不启用。`init.tools` 实测有 60 个工具(含 `run_command`、`write_to_file`、`replace_file_content`、`multi_replace_file_content`、`sed_file`、`notebook_edit`、`browser_*`、`generate_image`),审计名单以此为准。
+- 2026-12-16(第 2 次实跑,[记录](../spike/S0-run2-2026-12-16.md)):`--mode plan` 实测能拦住工作区写入,命令在 headless 下全部被自动拒绝(`denied_actions` 记录 `command`),配合 `--json-schema` 时模型按契约输出、自己不调用工具。工作目录里的 `AGENTS.md`/`GEMINI.md` 会被加载,空目录下没有加载任何规则,所以隔离目录必须保持干净。已知副作用:plan 模式会往 agy 自己的 brain 目录写 `implementation_plan.md`,不带 schema 时可能用"请批准计划"代替回答。审计把 brain 目录下的写入视为预期行为(只记录),工作区之外的其他写入仍告警。运行时工具名是 `write_file`/`read_file`/`run_command`,与 `init.tools` 里的 `write_to_file`/`view_file` 不同,两套名字都要识别。

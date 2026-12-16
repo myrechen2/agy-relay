@@ -37,9 +37,9 @@
 | T12 | 全体 | 根据 Spike 结果修正 backend/guard/contract 的细节(模式、settings 键、错误文案) | S–M | M0, T6, T7 | M2 |
 | T13 | 文档 | 用户安装与使用指南(Windows),排错手册 | S | T10 | M2 |
 | T14 | M11 ops | 录制/回放模式:保存请求、渲染后的提示、agy 事件流 | S | T9 | M3 |
-| T15 | M8 media | 图片落盘与引用(方案由 Spike 定) | M | T7, M0 | M5 |
+| T15 | M8 media | 图片落盘到隔离目录,提示里写相对路径(S0 已验证 plan 模式能 `read_file` 读图) | M | T7 | M3 |
 | T16 | M7 session | 增量上下文 + `SessionPoolBackend` | L | M4 数据 | M5 |
-| T17 | M5 backend | `AcpBackend` | L | M0 的 acp 探测 | M5 |
+| T17 | M5 backend | `AcpBackend`(S0:冷启动省 3.5 秒/步,原生图片,权限拒绝,取消,系统提示追加) | L | T6 | M3 |
 | T18 | 评估 | E2E 脚本、数据收集、《效果评估报告》 | M | M3 | M4 |
 
 ## 3. 依赖关系
@@ -56,9 +56,10 @@ flowchart TD
   S0[[Spike S0<br/>用户本机]] --> T12
   T6 & T7 --> T12
   T9 --> T14
-  T12 --> T15
+  T7 --> T15
+  T6 --> T17
   T11 --> T18
-  T18 --> T16 & T17
+  T18 --> T16
 ```
 
 ## 4. 并行分工建议(M1)
