@@ -39,8 +39,9 @@ const MODEL = opt('model', '');
 const ONLY = (opt('only', '') || '').split(',').filter(Boolean);
 const SKIP = (opt('skip', '') || '').split(',').filter(Boolean);
 const FROM = opt('from', '');
-// Text that means agy is asking for an interactive sign-in. Checked on stderr and on
-// non-JSON stdout lines only, so model answers that mention "login" do not trigger it.
+// Text that means agy is asking for an interactive sign-in. Checked on stderr only: agy
+// prints its sign-in prompt there (S0 run 1), while stdout can be plain text that merely
+// mentions sign-in (agy changelog) or model output.
 let AUTH_STOP = null; // set to the probe/run name that hit a sign-in prompt
 const AUTH_RE = /accounts\.google\.com|oauth2|authentication required|not (signed|logged) in|paste (this|the|your) code|verification code|authorization code|open (this|the following) (url|link)|to (sign|log) in|please (sign|log) in/i;
 const TIMEOUT_MS = Number(opt('timeout', '300000'));
@@ -134,7 +135,7 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
         buf = buf.slice(idx + 1);
         if (!line.trim()) continue;
         let ev = null;
-        try { ev = JSON.parse(line); } catch { authCheck(line); }
+        try { ev = JSON.parse(line); } catch { /* plain text (e.g. changelog); sign-in prompts come on stderr only */ }
         if (ev?.event === 'result' && typeof (ev.result?.error ?? '') === 'string' && /authentication required/i.test(ev.result?.error ?? '')) timings.authRequired = true;
         if (ev?.event === 'init' && timings.initMs === undefined) timings.initMs = Date.now() - t0;
         if (ev?.event === 'step_update' && ev.step_update?.text_delta && timings.firstTextMs === undefined) timings.firstTextMs = Date.now() - t0;
