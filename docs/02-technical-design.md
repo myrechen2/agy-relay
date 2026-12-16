@@ -300,7 +300,8 @@ sequenceDiagram
 | Codex 断开连接 | abort → 杀 agy 进程树(Windows 用 `taskkill /T /F /PID`) |
 | agy 超时(默认 10 分钟,可配) | 杀进程 → `response.failed`(code=`server_error`,Codex 会重试) |
 | result.status=ERROR 且 error 含额度/配额关键字 [待 Spike 确认文案] | `response.failed`(code=`rate_limit_exceeded`,message 带 agy 原文) |
-| 未登录(`authentication required`) | `response.failed` + 提示先运行 `agy login` |
+| 未登录 | stderr 出现 `Authentication required` 时**立刻杀进程**(否则 agy 会弹浏览器并等 60 秒),`response.failed` + 提示在终端运行 `agy login`。网关启动时先跑 `agy login --status`(退出 0 表示已登录,不会打开浏览器)做健康检查 |
+| stderr 出现 `AGY_ERROR: {json}`(退出码 3) | 解析其中的 `short_error` 与 `retryable`,`retryable=false` 不重试 |
 | 守卫判定 abort | 杀进程,按契约失败处理(重试一次,附加更强的禁止说明) |
 
 ---
@@ -425,10 +426,10 @@ Reply now with the JSON object for your next step.
 多层防御,按可靠性排序:
 
 1. **隔离工作目录**:`cwd` 为 `%LOCALAPPDATA%\agy-relay\ws\<sessionKey>`,目录里只有网关放进去的文件(schema、图片)。不传 `--add-dir`。即使 agy 执行了工具,也碰不到用户仓库。
-2. **执行模式**:`--mode plan`(只读调研工具 + 先出计划);绝不传 `--dangerously-skip-permissions`。headless 下需要批准的动作会被"软拒绝",并记录在 `result.denied_actions`。注意 `-p` 不指定模式时默认是会自动批准工作区编辑的 `auto`,所以**必须显式指定**。
+2. **执行模式**:`--mode plan`,且**必须同时传 `--model`**(S0 实测:plan 模式缺少模型时报 `plan model not specified` 并以 3 退出)(只读调研工具 + 先出计划);绝不传 `--dangerously-skip-permissions`。headless 下需要批准的动作会被"软拒绝",并记录在 `result.denied_actions`。注意 `-p` 不指定模式时默认是会自动批准工作区编辑的 `auto`,所以**必须显式指定**。
 3. **`--sandbox`**:开启终端沙箱限制。
-4. **`--settings <file>`**:写入 `agentMode: "plan"` 以及 Spike 确认可用的 deny 规则。注意未知键会让 agy 直接以 exit 1 报 "unknown setting" 退出,所以只能写 Spike 验证过的键。[待 Spike:确认键名]
-5. **`--disable-slash-commands`**:防止提示中的 `/xxx` 被当作命令。
+4. **`--settings <file>`**:写入 `agentMode: "plan"` 以及 Spike 确认可用的 deny 规则。注意未知键会让 agy 直接以 exit 1 报 "unknown setting" 退出,所以只能写 Spike 验证过的键。MVP 默认不传。[待 Spike:确认键名]
+5. ~~`--disable-slash-commands`~~:**不使用**。S0 实测(agy 1.5.32)它会让 `--mode plan` 失效(plan 本质是 `/plan` 前缀)。改由 M3 保证渲染后的提示不以 `/` 开头(在 `relay_role` 段之前没有任何用户文本)。
 6. **提示约束**:`relay_role` 段落。
 7. **事件审计**:`step_type == "tool"` 的事件全部记录;可配置策略 `warn`(默认,只记录)或 `abort`(杀进程并重试)。白名单内的只读工具(例如读取隔离目录里的图片)不算违规。
 8. **全局规则污染** [待 Spike]:agy 会从全局、祖先目录、工作区加载规则和自定义配置;隔离目录放在没有规则文件的路径下,并检查 `init.tools` 与日志中是否加载了用户的全局规则。
