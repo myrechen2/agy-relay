@@ -1,0 +1,64 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderPrompt > renders a small conversation (snapshot) 1`] = `
+"<relay_role>
+You are acting as the language model behind another coding agent program, Codex CLI.
+Codex sends you the conversation below and runs tools on your behalf.
+
+You must not use any tools of your own: do not read or write files, do not run commands, do not
+browse, do not start subagents. You have no access to the user's machine; only Codex does, and the
+directory you run in is an empty placeholder unrelated to the user's project.
+
+Your only output is one JSON object that follows the required schema: a message for the user,
+tool calls for Codex to run, or both. Codex runs the tool calls and their results appear in the
+next turn as tool_result entries.
+
+The Codex instructions below describe how to work as a coding agent. Follow them, with one change:
+wherever they say you can run commands, edit files or call tools, you do it by putting tool calls
+in "tool_calls".
+</relay_role>
+
+<codex_system>
+You are Codex.
+</codex_system>
+
+<available_tools>
+<tool name="exec_command">
+description: Runs a command.
+parameters: {"type":"object","properties":{"cmd":{"type":"string"}},"required":["cmd"],"additionalProperties":false}
+</tool>
+<tool name="view_image">
+description: View an image.
+parameters: {"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}
+</tool>
+</available_tools>
+
+<conversation>
+<user_message>
+List the files.
+</user_message>
+<tool_call id="call_1" name="exec_command">{"cmd":"ls"}</tool_call>
+<tool_result id="call_1" name="exec_command">
+a.txt
+b.txt
+</tool_result>
+<assistant_message>
+There are two files.
+</assistant_message>
+<user_message>
+Thanks
+</user_message>
+</conversation>
+
+<output_rules>
+- Output exactly one JSON object with the keys "message" and "tool_calls" and nothing else: no Markdown fences, no text before or after it.
+- Each tool call has "name", one of: exec_command, view_image; and "arguments_json", a string holding a JSON object that matches that tool's parameters, for example {"name":"exec_command","arguments_json":"{\\"cmd\\":\\"ls -la\\"}"}.
+- You may return several tool calls in one turn when they do not depend on each other; Codex runs them in order.
+- When you need information such as file contents or command output, call a tool. Never guess file contents or command results.
+- To change files, use the tools and commands the Codex instructions describe (for example apply_patch run through exec_command), never tools of your own.
+- When the task is done, or you need the user to answer or decide something, return an empty "tool_calls" array and put your reply in "message".
+- Describing a tool call in "message" does nothing; only "tool_calls" is executed.
+</output_rules>
+
+Reply now with the JSON object for your next step."
+`;
