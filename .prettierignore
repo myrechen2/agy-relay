@@ -3,6 +3,7 @@ coverage/
 node_modules/
 package-lock.json
 docs/fixtures/
+test/fixtures/agy/
 spike/
 agy-probe-results/
 recordings/
