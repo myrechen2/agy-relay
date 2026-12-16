@@ -1,0 +1,565 @@
+{
+ "_comment": "agy 1.5.32 `agy acp` session captured by spike/agy_probe.mjs (S0 run 2, Windows, 2026-12-16). t = ms since spawn; dir = out (client->agent) / in (agent->client). The probe did not select a model: default gemini-4-neon-high was used. No session/request_permission was sent in this turn.",
+ "messages": [
+  {
+   "t": 10,
+   "dir": "out",
+   "msg": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": 1,
+     "clientCapabilities": {
+      "fs": {
+       "readTextFile": false,
+       "writeTextFile": false
+      },
+      "terminal": false
+     },
+     "clientInfo": {
+      "name": "agy-relay-probe",
+      "version": "0.0.1"
+     }
+    }
+   }
+  },
+  {
+   "t": 222,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "result": {
+     "protocolVersion": 1,
+     "agentCapabilities": {
+      "loadSession": true,
+      "load_session": true,
+      "promptCapabilities": {
+       "image": true,
+       "audio": true,
+       "embeddedContext": true
+      },
+      "sessionCapabilities": {
+       "resume": {},
+       "close": {},
+       "load": {},
+       "list": {},
+       "additionalDirectories": {},
+       "fork": {}
+      },
+      "session_capabilities": {
+       "resume": {},
+       "close": {},
+       "load": {},
+       "list": {},
+       "additionalDirectories": {},
+       "fork": {}
+      },
+      "mcpCapabilities": {
+       "http": true
+      },
+      "mcp_capabilities": {
+       "http": true
+      },
+      "auth": {
+       "logout": {}
+      },
+      "_meta": {
+       "antigravity": {
+        "tier": true,
+        "systemPrompt": {
+         "append": true
+        },
+        "autoReview": true,
+        "turnUsage": true
+       }
+      }
+     },
+     "agentInfo": {
+      "name": "Antigravity ACP Server",
+      "version": "1.5.32"
+     },
+     "authMethods": [
+      {
+       "id": "oauth-personal",
+       "name": "Continue with Google",
+       "description": "Log in with your Google account"
+      },
+      {
+       "id": "gemini-api-key",
+       "name": "Gemini API key",
+       "description": "Use an API key with Gemini Developer API"
+      },
+      {
+       "id": "agent-platform",
+       "name": "Gemini Enterprise Agent Platform",
+       "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials"
+      }
+     ]
+    },
+    "id": 1
+   }
+  },
+  {
+   "t": 222,
+   "dir": "out",
+   "msg": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "session/new",
+    "params": {
+     "cwd": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\agyprobe-acp-84e3C0",
+     "mcpServers": []
+    }
+   }
+  },
+  {
+   "t": 2265,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "result": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "models": {
+      "availableModels": [
+       {
+        "modelId": "gemini-4-neon-high",
+        "name": "Gemini 4 Neon (High)"
+       },
+       {
+        "modelId": "gemini-4-neon-xhigh",
+        "name": "Gemini 4 Neon (XHigh)"
+       },
+       {
+        "modelId": "gemini-4-neon-medium",
+        "name": "Gemini 4 Neon (Medium)"
+       },
+       {
+        "modelId": "gemini-4-neon-low",
+        "name": "Gemini 4 Neon (Low)"
+       },
+       {
+        "modelId": "gemini-4-carbon-medium",
+        "name": "Gemini 4 Carbon (Medium)"
+       },
+       {
+        "modelId": "gemini-4-carbon-high",
+        "name": "Gemini 4 Carbon (High)"
+       },
+       {
+        "modelId": "gemini-4-carbon-low",
+        "name": "Gemini 4 Carbon (Low)"
+       },
+       {
+        "modelId": "gemini-4-hydrogen-high",
+        "name": "Gemini 4 Hydrogen (High)"
+       },
+       {
+        "modelId": "gemini-4-hydrogen-xhigh",
+        "name": "Gemini 4 Hydrogen (XHigh)"
+       },
+       {
+        "modelId": "gemini-4-hydrogen-medium",
+        "name": "Gemini 4 Hydrogen (Medium)"
+       },
+       {
+        "modelId": "gemini-4-hydrogen-low",
+        "name": "Gemini 4 Hydrogen (Low)"
+       },
+       {
+        "modelId": "gemini-pro-orchestrator-neon",
+        "name": "Orchestrator (Neon)"
+       },
+       {
+        "modelId": "gemini-pro-orchestrator",
+        "name": "Orchestrator (Carbon)"
+       },
+       {
+        "modelId": "gemini-pro-orchestrator-argon",
+        "name": "Orchestrator (Argon)"
+       },
+       {
+        "modelId": "claude-opus-5-5-low",
+        "name": "Claude Opus 5.5 (Low)"
+       },
+       {
+        "modelId": "claude-opus-5-5-medium",
+        "name": "Claude Opus 5.5 (Medium)"
+       },
+       {
+        "modelId": "claude-opus-5-5-high",
+        "name": "Claude Opus 5.5 (High)"
+       },
+       {
+        "modelId": "claude-sonnet-5-5-low",
+        "name": "Claude Sonnet 5.5 (Low)"
+       },
+       {
+        "modelId": "claude-sonnet-5-5-medium",
+        "name": "Claude Sonnet 5.5 (Medium)"
+       },
+       {
+        "modelId": "claude-sonnet-5-5-high",
+        "name": "Claude Sonnet 5.5 (High)"
+       }
+      ],
+      "currentModelId": "gemini-4-neon-high"
+     },
+     "modes": {
+      "currentModeId": "default",
+      "availableModes": [
+       {
+        "id": "default",
+        "name": "Default",
+        "description": "Ask before edits and commands, per your permission settings."
+       },
+       {
+        "id": "accept-edits",
+        "name": "Accept edits",
+        "description": "Approve file edits in the workspace without asking."
+       },
+       {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Plan carefully before executing a task."
+       }
+      ]
+     },
+     "configOptions": [
+      {
+       "id": "model",
+       "name": "Model",
+       "category": "model",
+       "type": "select",
+       "currentValue": "gemini-4-neon",
+       "options": [
+        {
+         "value": "gemini-4-neon",
+         "name": "Gemini 4 Neon"
+        },
+        {
+         "value": "gemini-4-carbon",
+         "name": "Gemini 4 Carbon"
+        },
+        {
+         "value": "gemini-4-hydrogen",
+         "name": "Gemini 4 Hydrogen"
+        },
+        {
+         "value": "gemini-pro-orchestrator-neon",
+         "name": "Orchestrator (Neon)"
+        },
+        {
+         "value": "gemini-pro-orchestrator",
+         "name": "Orchestrator (Carbon)"
+        },
+        {
+         "value": "gemini-pro-orchestrator-argon",
+         "name": "Orchestrator (Argon)"
+        },
+        {
+         "value": "claude-opus-5-5",
+         "name": "Claude Opus 5.5"
+        },
+        {
+         "value": "claude-sonnet-5-5",
+         "name": "Claude Sonnet 5.5"
+        }
+       ]
+      },
+      {
+       "id": "thought_level",
+       "name": "Thinking Level",
+       "category": "thought_level",
+       "type": "select",
+       "currentValue": "high",
+       "options": [
+        {
+         "value": "low",
+         "name": "Low"
+        },
+        {
+         "value": "medium",
+         "name": "Medium"
+        },
+        {
+         "value": "high",
+         "name": "High"
+        },
+        {
+         "value": "xhigh",
+         "name": "Extra"
+        }
+       ]
+      },
+      {
+       "id": "mode",
+       "name": "Mode",
+       "category": "mode",
+       "type": "select",
+       "currentValue": "default",
+       "options": [
+        {
+         "value": "default",
+         "name": "Default",
+         "description": "Ask before edits and commands, per your permission settings."
+        },
+        {
+         "value": "accept-edits",
+         "name": "Accept edits",
+         "description": "Approve file edits in the workspace without asking."
+        },
+        {
+         "value": "plan",
+         "name": "Plan",
+         "description": "Plan carefully before executing a task."
+        }
+       ]
+      }
+     ],
+     "_meta": {
+      "antigravity": {
+       "tier": {
+        "name": "Google AI Pro",
+        "id": "g1-pro-tier",
+        "upgradeUri": "https://antigravity.google/g1-upgrade"
+       }
+      }
+     }
+    },
+    "id": 2
+   }
+  },
+  {
+   "t": 2265,
+   "dir": "out",
+   "msg": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "session/prompt",
+    "params": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "prompt": [
+      {
+       "type": "text",
+       "text": "Reply with exactly: hi"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 2294,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "update": {
+      "sessionUpdate": "available_commands_update",
+      "availableCommands": [
+       {
+        "name": "goal",
+        "description": "Run until the specified goal is completely finished."
+       },
+       {
+        "name": "compact",
+        "description": "Compact the conversation now (summarize history to free up the context window)."
+       },
+       {
+        "name": "schedule",
+        "description": "Run an instruction on a recurring schedule or as a one-time timer."
+       },
+       {
+        "name": "browser",
+        "description": "Invoke a browser agent for web tasks."
+       },
+       {
+        "name": "plan",
+        "description": "Plan carefully before executing a task."
+       },
+       {
+        "name": "grill-me",
+        "description": "Interview me to align on a plan."
+       },
+       {
+        "name": "teamwork",
+        "description": "Invoke a team of agents to autonomously tackle large projects."
+       },
+       {
+        "name": "learn",
+        "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+       },
+       {
+        "name": "boost",
+        "description": "Invoke the Boost multi-agent orchestrator for complex tasks."
+       },
+       {
+        "name": "a11y-debugging",
+        "description": "Uses Chrome DevTools MCP for accessibility (a11y) debugging and auditing based on web.dev guidelines. Use when testing semantic HTML, ARIA labels, focus states, keyboard navigation, tap targets, and color contrast."
+       },
+       {
+        "name": "agy-customizations",
+        "description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+       },
+       {
+        "name": "antigravity-guide",
+        "description": "Guide and live docs workflow for Google Antigravity (AGY, `agy` CLI, App, IDE, extensions, Python SDK). Activate for questions on Antigravity features, models, sign-in, plans, Google Workspace, Gemini for business (Team Standard and Team Premium), pay-as-you-go (PAYG), pricing, billing, quotas, AI credits, upgrades, releases, or customizations—including short names (\"Neon\", \"Carbon\", \"Hydrogen\", \"Orchestrator\") when asking about models or plans, not unrelated products like Neon Postgres."
+       },
+       {
+        "name": "branch-session",
+        "description": "Create a new conversation from the complete local transcript through a selected turn."
+       },
+       {
+        "name": "chrome-devtools",
+        "description": "Uses Chrome DevTools via MCP for efficient debugging, troubleshooting and browser automation. Use when debugging web pages, automating browser interactions, analyzing performance, or inspecting network requests. This skill does not apply to `--slim` mode (MCP configuration)."
+       },
+       {
+        "name": "computer-use",
+        "description": "Operate and visually verify real desktop applications, including development builds, through the Antigravity native desktop runtime. Use for interactive app testing, screenshots, controls, dialogs, canvas gestures and task verification. You run its terminal commands yourself; never hand the user manual steps to follow."
+       },
+       {
+        "name": "cookie-debugging",
+        "description": "Uses Chrome DevTools MCP for inspecting, debugging, and testing cookies, session state, authentication issues, and cookie consent compliance. Use when diagnosing 401/403 errors, authentication redirects, session expiration, Cookie/Set-Cookie header issues, cookie banner consent conformance, or third-party cookie/SameSite/Partitioned cookie warnings."
+       },
+       {
+        "name": "debug-optimize-lcp",
+        "description": "Guides debugging and optimizing Largest Contentful Paint (LCP) using Chrome DevTools MCP tools. Use this skill whenever the user asks about LCP performance, slow page loads, Core Web Vitals optimization, or wants to understand why their page's main content takes too long to appear. Also use when the user mentions \"largest contentful paint\", \"page load speed\", \"CWV\", or wants to improve how fast their hero image or main content renders."
+       },
+       {
+        "name": "gdrive",
+        "description": "Browse, search, and manage Google Drive files and folders. Use when the user shares a drive.google.com URL, asks what is in a folder, wants a file found, downloaded, uploaded, updated in place, moved, copied, or renamed, wants a Google file exported to PDF, Markdown, or CSV, wants comments read or added, or wants sharing and permissions checked or changed. Don't use for editing the contents of a Doc, Sheet, or Slides deck."
+       },
+       {
+        "name": "inspect-in-devtools",
+        "description": "Use this skill to connect to the Chrome DevTools UI for interactive debugging, UI/UX review, Q&A, showing elements/network requests/panels to the user, inspecting the user's current DevTools selection, and addressing or watching for DevTools UI comment threads."
+       },
+       {
+        "name": "memory-leak-debugging",
+        "description": "Diagnoses and resolves memory leaks in JavaScript/Node.js applications. Use when a user reports high memory usage, OOM errors, or wants to capture, compare, or inspect heap snapshots with Chrome DevTools MCP memory tools."
+       },
+       {
+        "name": "reverse-engineer-anything",
+        "description": "Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture, and of Linux desktop apps with a task from a request. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis."
+       },
+       {
+        "name": "run-workflow",
+        "description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (use a subagent) or for legacy workflow files (see migrate-workflows)."
+       },
+       {
+        "name": "swarm",
+        "description": "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+       },
+       {
+        "name": "troubleshooting",
+        "description": "Uses Chrome DevTools MCP and documentation to troubleshoot connection and target issues. Trigger this skill when list_pages, new_page, or navigate_page fail, or when the server initialization fails."
+       },
+       {
+        "name": "usage",
+        "description": "Show session token usage and account quota"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "t": 2297,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "update": {
+      "sessionUpdate": "usage_update",
+      "used": 0,
+      "size": 1048576
+     }
+    }
+   }
+  },
+  {
+   "t": 6245,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "update": {
+      "sessionUpdate": "session_info_update",
+      "title": "Request To Reply Hi"
+     }
+    }
+   }
+  },
+  {
+   "t": 6585,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "update": {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+       "type": "text",
+       "text": "hi"
+      },
+      "messageId": "step-1"
+     }
+    }
+   }
+  },
+  {
+   "t": 6873,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "4dac5633-ca14-4341-a633-993dbdadbc7f",
+     "update": {
+      "sessionUpdate": "usage_update",
+      "used": 10966,
+      "size": 1048576,
+      "_meta": {
+       "antigravity": {
+        "turnUsage": {
+         "inputTokens": 10944,
+         "outputTokens": 22,
+         "cachedReadTokens": 0,
+         "cachedWriteTokens": 0,
+         "thoughtTokens": 20,
+         "totalTokens": 10966
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "t": 6878,
+   "dir": "in",
+   "msg": {
+    "jsonrpc": "2.0",
+    "result": {
+     "stopReason": "end_turn",
+     "usage": {
+      "inputTokens": 10944,
+      "outputTokens": 22,
+      "cachedReadTokens": 0,
+      "cachedWriteTokens": 0,
+      "thoughtTokens": 20,
+      "totalTokens": 10966
+     }
+    },
+    "id": 3
+   }
+  }
+ ]
+}
