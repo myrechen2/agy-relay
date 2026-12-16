@@ -1,7 +1,9 @@
 /**
  * Integration tests I1–I12 (docs/03 §4): real HTTP server + relay-core + OneShotBackend + fake-agy.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { waitForProcessExit } from '../kit/fake-agy.js';
 import type { FakeAgyScenario } from '../kit/fake-agy.js';
@@ -338,6 +340,54 @@ describe('POST /v1/responses with fake-agy', () => {
     const argv = h.runs()[0]!.argv.join(' ');
     expect(argv).toContain('--model fake-model-pro');
     expect(argv).toContain('--effort high');
+  });
+});
+
+describe('real agy 1.5.32 samples (spike S0 run 2)', () => {
+  const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/agy/1.5.32');
+  const sample = (name: string) =>
+    readFileSync(path.join(dir, `${name}.stdout.ndjson`), 'utf8')
+      .split('\n')
+      .filter((l) => l.trim() !== '')
+      .map((l) => {
+        const ev = JSON.parse(l) as { event: string; init?: Record<string, unknown> };
+        // the recorded cwd is the probe's temp dir; use the relay's isolated dir instead
+        return { event: ev.event === 'init' ? { ...ev, init: { ...ev.init, cwd: '{{cwd}}' } } : ev };
+      });
+
+  it('a structured_output answer from the real agy becomes a function_call', async () => {
+    h = await startRelay({ scenario: { steps: sample('schema-success') } });
+    const res = await h.post(codexBody());
+    const calls = doneItems(res.events).filter(
+      (i): i is OutputFunctionCallItem => i.type === 'function_call',
+    );
+    expect(calls.map((c) => [c.name, JSON.parse(c.arguments)])).toEqual([['exec_command', { cmd: 'dir' }]]);
+  });
+
+  it('agy denying its own command and answering nothing is retried with a note to use tool_calls', async () => {
+    const denied = sample('writeguard-plan-denied');
+    h = await startRelay({
+      scenario: {
+        runs: [
+          {
+            steps: [
+              ...denied.slice(0, -1),
+              {
+                stderr:
+                  'jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.',
+              },
+              denied[denied.length - 1]!,
+            ],
+          },
+          { steps: sample('schema-success') },
+        ],
+      },
+    });
+    const res = await h.post(codexBody());
+    expect(h.runs()).toHaveLength(2);
+    expect(h.runs()[1]!.stdin).toContain('it was denied');
+    expect(last(res.events).type).toBe('response.completed');
+    expect(h.logs.some((l) => l.level === 'error')).toBe(false);
   });
 });
 

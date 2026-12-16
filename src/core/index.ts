@@ -8,7 +8,14 @@
  *   const prepared = core.prepare(body, headers);          // throws RelayError('bad_request') -> HTTP 400
  *   await core.run(prepared, (event) => write(sse(event)), abortSignal);
  */
-export { createRelayCore, addUsage, guardRepairNote, resolveModel, DEFAULT_MODEL_KEY } from './relay.js';
+export {
+  createRelayCore,
+  addUsage,
+  deniedRepairNote,
+  guardRepairNote,
+  resolveModel,
+  DEFAULT_MODEL_KEY,
+} from './relay.js';
 export type {
   CoreLogger,
   EventSender,

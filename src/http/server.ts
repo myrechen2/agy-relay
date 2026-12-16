@@ -66,6 +66,11 @@ export async function listen(opts: ServerOptions): Promise<RunningServer> {
     logger,
     ...(recorder ? { recorder } : {}),
   });
+  if (!config.models['*']) {
+    logger.warn(
+      'no default model: add "models": { "*": { "agyModel": "<agy model id, e.g. gemini-4-hydrogen-medium>" } } to the config; until then Codex model names go to agy --model as they are',
+    );
+  }
   const withLogin = backend as Partial<Pick<OneShotBackend, 'loginStatus'>>;
   if (typeof withLogin.loginStatus === 'function') {
     // Health check only: agy opens a browser and blocks for 60 s on every request when signed out (spike S0 F3).

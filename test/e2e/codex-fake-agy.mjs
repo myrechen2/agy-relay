@@ -164,7 +164,8 @@ try {
     [
       'model = "agy-gemini"',
       'model_provider = "agyrelay"',
-      'model_context_window = 200000',
+      'model_context_window = 64000',
+      'model_auto_compact_token_limit = 50000',
       '',
       '[model_providers.agyrelay]',
       'name = "agy relay"',
