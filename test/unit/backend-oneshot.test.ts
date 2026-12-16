@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { RelayError } from '../../src/types/index.js';
 import type { AgyEvent, AgyRunSpec } from '../../src/types/index.js';
 import { FAKE_AGY_CMD, createFakeAgy, waitForProcessExit } from '../kit/fake-agy.js';
 import type { FakeAgy, FakeAgyScenario } from '../kit/fake-agy.js';
+import { removeTempDir } from '../kit/temp-dir.js';
 
 let fake: FakeAgy | undefined;
 let cwd: string;
@@ -17,7 +18,7 @@ beforeEach(() => {
 afterEach(async () => {
   await fake?.cleanup();
   fake = undefined;
-  rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempDir(cwd);
 });
 
 function setup(

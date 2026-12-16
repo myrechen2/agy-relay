@@ -59,8 +59,9 @@ function findAncestorHazards(dir: string): { repo?: string; rules: string[] } {
 }
 
 async function removeDir(dir: string): Promise<void> {
-  // Windows may hold a handle briefly after agy exits.
-  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  // Windows may hold a handle briefly after agy's process tree is killed (linear backoff, about 5.5 s in total).
+  // A dir left behind is removed by sweepStale() on a later start.
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 export function createGuard(config: RelayConfig, opts: GuardOptions = {}): WorkspaceGuard {
