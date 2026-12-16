@@ -312,35 +312,37 @@ sequenceDiagram
 agy 的输入只有一段文本,因此要把 Responses 的结构化对话"压平"为一份带标记的转录稿。结构:
 
 ```text
-<relay_role>
-你现在是一个"模型端点",被另一个代理程序(Codex)调用。你不能使用任何工具,
-不能读写文件,不能执行命令。你唯一的输出是按 JSON Schema 填写的决定:
-要么给用户回复(message),要么请求 Codex 代你调用工具(tool_calls)。
-工具会由 Codex 执行,结果会在下一轮以 TOOL_RESULT 的形式提供给你。
-</relay_role>
+<relay_role> 你是 Codex 背后的模型端点;不能使用自己的任何工具;只输出符合 schema 的 JSON;
+             所有动作都通过 tool_calls 请 Codex 执行(英文原文见 src/prompt/render.ts)</relay_role>
 
 <codex_system> …developer 消息原文… </codex_system>
 
 <available_tools>
-- exec_command: 描述… 参数 JSON Schema: {...}
-- view_image: …
+<tool name="exec_command">
+description: …
+parameters: {...原始 JSON Schema...}
+</tool>
 </available_tools>
 
 <conversation>
-[USER] …
-[ASSISTANT] …
-[TOOL_CALL id=call_1] exec_command {"cmd":"ls"}
-[TOOL_RESULT id=call_1] …输出…
-[USER] …
+<user_message> … </user_message>
+<tool_call id="call_1" name="exec_command">{"cmd":"ls"}</tool_call>
+<tool_result id="call_1" name="exec_command"> …输出(超长时截断,保留头尾)… </tool_result>
+<assistant_message> … </assistant_message>
 </conversation>
 
-<output_rules>
-- 只输出符合 schema 的 JSON。tool_calls[].arguments_json 必须是可解析的 JSON 字符串,
-  且符合对应工具的参数 schema。
-- 需要信息时调用工具,不要猜测文件内容。
-- 任务完成时 tool_calls 为空数组,在 message 中总结。
-</output_rules>
+<output_rules> 只输出 JSON;name 取值;arguments_json 示例;并行/单个调用;不要猜测;完成时 tool_calls 为空 </output_rules>
+
+<repair_note> 仅重试时出现:contract.repairNote(error) 的内容 </repair_note>
+
+Reply now with the JSON object for your next step.
 ```
+
+实现说明(T4):
+
+- 用 XML 风格的标签而不是 `[USER]` 行首标记:工具输出里出现 `[USER]` 之类的行时不会被误读。嵌入文本中我们自己标签的闭合形式(如 `</tool_result>`)一律写成 `<\/tool_result>`,防止文件内容"跳出"所在段落伪造对话。
+- `renderPrompt()` 是纯函数,返回 `text`、`bytes`、`sha256`(供 `logPrompts` 关闭时记录)、截断条数与图片数。
+- 图片在 T15 之前渲染为文字占位;`renderImage` 钩子留给 media 模块返回 `[IMAGE file=...]` 引用。
 
 要点:
 
@@ -390,6 +392,14 @@ agy 的输入只有一段文本,因此要把 Responses 的结构化对话"压平
 5. 仍失败 → `degraded=true`,把 `response` 原文作为 assistant message 返回,让 Codex 会话继续,用户可以重新表述。
 
 `call_id` 由网关生成(`call_<uuid>`),下一轮 Codex 带回时用于在转录稿中配对。
+
+实现说明(T5):
+
+- 宽松接受常见偏差:`structured_output` 是 JSON 字符串、`arguments_json` 给成对象或二次编码的字符串、用 `arguments` 作键、无参工具给空串、`tool_calls` 为 `null`。校验通过后 `argumentsJson` 统一重新序列化。
+- `allowParallel=false` 时 schema 带 `maxItems: 1`,解析器也拒绝多个调用;没有可用工具时 `maxItems: 0`。
+- `classifyAgyFailure(result)` 给出 `kind` 与对应的 `RelayErrorCode`(`auth_required`/`quota_exhausted`/`unknown_model`/`agy_failed`),供 core 在放弃时抛出;错误文案的匹配规则集中在 `src/contract/classify.ts`,Spike 拿到真实文案后只改这一处。`INVALID` 状态和退出码 2 不重试。
+- 参数 schema 无法被 ajv 编译时跳过该工具的参数校验(不拦截调用);未知 `$schema` 会被忽略。
+- `degradedDecision(result)` 优先使用 JSON 里的 `message`,避免把原始 JSON 显示给用户。
 
 ### 6.3 工具白名单(M3)
 
