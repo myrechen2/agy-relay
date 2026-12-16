@@ -229,6 +229,11 @@ export interface AgyBackend {
   usage(): Promise<unknown>;                 // agy -p "/usage" --output-format json
 }
 
+// 由配置 agy.backend 选择实现(组合根 src/http/server.ts):
+//   'oneshot'(默认,ADR-001):每个请求一个 agy 进程,stream-json
+//   'acp'(T17,实验):一个常驻 `agy acp` 进程,每个请求一个 ACP 会话
+export type AgyBackendKind = 'oneshot' | 'acp';
+
 // ---------- guard ----------
 export interface Isolation {
   cwd: string;                     // 例:%LOCALAPPDATA%\agy-relay\ws\<sessionKey>
@@ -497,7 +502,7 @@ Reply now with the JSON object for your next step.
 {
   "listen": { "host": "127.0.0.1", "port": 8787 },
   "apiKeyEnv": "AGY_RELAY_KEY",
-  "agy": { "path": "agy", "mode": "plan", "sandbox": true, "timeoutMs": 600000, "extraArgs": [] },
+  "agy": { "path": "agy", "backend": "oneshot", "mode": "plan", "sandbox": true, "timeoutMs": 600000, "extraArgs": [] },
   "models": { "gemini-3.1-pro": { "agyModel": "<agy models 输出中的名称>" } },
   "tools": { "allow": ["exec_command", "write_stdin", "view_image", "update_plan"] },
   "contract": { "maxRetries": 1, "toolResultMaxBytes": 32768 },

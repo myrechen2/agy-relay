@@ -98,6 +98,7 @@ export function validateConfig(cfg: unknown): string[] {
   if (checkKeys(c.agy, d.agy as Json, 'agy')) {
     const a = c.agy as Json;
     str(a.path, 'agy.path');
+    if (a.backend !== 'oneshot' && a.backend !== 'acp') err('agy.backend', 'must be "oneshot" or "acp"');
     if (a.mode !== 'plan' && a.mode !== 'default') err('agy.mode', 'must be "plan" or "default"');
     bool(a.sandbox, 'agy.sandbox');
     int(a.timeoutMs, 'agy.timeoutMs', 1000);

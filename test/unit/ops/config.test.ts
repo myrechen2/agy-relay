@@ -36,7 +36,11 @@ describe('validateConfig', () => {
   it('reports every problem with its path', () => {
     const bad = mergeConfig(DEFAULT_CONFIG, {
       listen: { host: '0.0.0.0', port: 70000 },
-      agy: { mode: 'auto', extraArgs: ['--dangerously-skip-permissions', '--add-dir=C:\\repo'] },
+      agy: {
+        mode: 'auto',
+        backend: 'http',
+        extraArgs: ['--dangerously-skip-permissions', '--add-dir=C:\\repo'],
+      },
       guard: { onToolUse: 'ignore' },
       keepaliveMs: 20_000,
       models: { m: { agyModel: '', effort: 'huge', extra: 1 } },
@@ -48,6 +52,7 @@ describe('validateConfig', () => {
       'listen.host',
       'listen.port',
       'agy.mode',
+      'agy.backend',
       'agy.extraArgs: --dangerously-skip-permissions is not allowed',
       'agy.extraArgs: --add-dir is not allowed',
       'guard.onToolUse',
