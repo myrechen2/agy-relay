@@ -10,6 +10,7 @@ import { createRelayCore } from '../core/index.js';
 import type { CoreLogger, Recorder, RelayCore } from '../core/index.js';
 import { assertSafeAgyArgs, createGuard } from '../guard/index.js';
 import type { AgyBackend, RelayConfig } from '../types/index.js';
+import { createFileRecorder } from '../ops/index.js';
 import { createApp } from './app.js';
 
 export interface ServerOptions {
@@ -51,12 +52,19 @@ export async function listen(opts: ServerOptions): Promise<RunningServer> {
   opts.logger?.addSecret?.(opts.apiKey);
   const guard = createGuard(config, { logger });
   const backend = opts.backend ?? defaultBackend(config);
+  let recorder = opts.recorder;
+  if (!recorder && config.record.enabled) {
+    recorder = createFileRecorder(config.record.dir, { secrets: [opts.apiKey] });
+    logger.warn('record mode is on: full prompts and agy output are written to disk', {
+      dir: config.record.dir,
+    });
+  }
   const core = createRelayCore({
     config,
     backend,
     guard,
     logger,
-    ...(opts.recorder ? { recorder: opts.recorder } : {}),
+    ...(recorder ? { recorder } : {}),
   });
   const withLogin = backend as Partial<Pick<OneShotBackend, 'loginStatus'>>;
   if (typeof withLogin.loginStatus === 'function') {

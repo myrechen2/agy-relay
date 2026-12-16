@@ -45,6 +45,16 @@ describe('runCli', () => {
     expect(await runCli(['serve', '--log-level', 'loud'], c.value)).toBe(2);
   });
 
+  it('--record and --record-dir turn record mode on', async () => {
+    const a = io();
+    expect(await runCli(['config', '--record'], a.value)).toBe(0);
+    expect((JSON.parse(a.out()) as { record: { enabled: boolean } }).record.enabled).toBe(true);
+    const b = io();
+    expect(await runCli(['config', '--record-dir', 'recs'], b.value)).toBe(0);
+    const rec = (JSON.parse(b.out()) as { record: { enabled: boolean; dir: string } }).record;
+    expect(rec).toEqual({ enabled: true, dir: path.join(tmp, 'recs') });
+  });
+
   it('reports config errors with exit code 2', async () => {
     const a = io();
     expect(await runCli(['config', '--host', '0.0.0.0'], a.value)).toBe(2);

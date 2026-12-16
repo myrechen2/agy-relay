@@ -245,7 +245,7 @@ describe('POST /v1/responses with fake-agy', () => {
       const res = await h.post(codexBody());
       const recs = h.runs();
       expect(recs).toHaveLength(2);
-      expect(recs[1]!.stdin).toContain('you used one of your own tools');
+      expect(recs[1]!.stdin).toContain('stopped by the relay');
       const msg = doneItems(res.events)[0] as OutputMessageItem;
       expect(msg.content[0]!.text).toBe('clean answer');
     });
