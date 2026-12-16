@@ -18,7 +18,7 @@ import type { Recorder } from '../../src/core/index.js';
 import { DEFAULT_CONFIG } from '../../src/types/index.js';
 import type { RelayConfig, ResponsesStreamEvent } from '../../src/types/index.js';
 import { createFakeAgy } from './fake-agy.js';
-import type { FakeAgy, FakeAgyScenario } from './fake-agy.js';
+import type { FakeAgy, FakeAgyRecord, FakeAgyScenario } from './fake-agy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CODEX_FIXTURE_DIR = path.resolve(here, '../../docs/fixtures/codex-0.178');
@@ -36,6 +36,10 @@ export interface RelayHarness {
   config: RelayConfig;
   workspaceRoot: string;
   logs: LogEntry[];
+  /** fake-agy records of turn runs only (not `agy login --status` / `models` / `usage`). */
+  runs(): FakeAgyRecord[];
+  /** Waits until `n` turn runs have started. */
+  waitForRuns(n: number, timeoutMs?: number): Promise<FakeAgyRecord[]>;
   /** POST /v1/responses and read the whole SSE stream. */
   post(
     body: unknown,
@@ -142,12 +146,22 @@ export async function startRelay(opts: HarnessOptions = {}): Promise<RelayHarnes
     return fetch(server.url + pathname, { ...rest, headers });
   };
 
+  const runs = () => fake.records().filter((r) => r.subcommand === null);
   return {
     server,
     fake,
     config,
     workspaceRoot,
     logs,
+    runs,
+    async waitForRuns(n, timeoutMs = 5_000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const r = runs();
+        if (r.length >= n || Date.now() > deadline) return r;
+        await new Promise((res) => setTimeout(res, 20));
+      }
+    },
     fetch: doFetch,
     async post(body, init = {}) {
       const res = await doFetch('/v1/responses', {

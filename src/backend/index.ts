@@ -3,7 +3,7 @@
  *
  * Task: T6 (see docs/04-milestones-and-tasks.md). Design: docs/02-technical-design.md §4, §6.10, ADR-001.
  */
-export { OneShotBackend, parseModelList } from './oneshot.js';
+export { OneShotBackend, parseModelList, AUTH_PROMPT, AUTH_REQUIRED_MESSAGE } from './oneshot.js';
 export type { OneShotBackendOptions } from './oneshot.js';
 export { buildRunArgs, assertSafeArgs, stdinLineFor } from './args.js';
 export { parseAgyLine, toAgyResult } from './events.js';

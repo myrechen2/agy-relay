@@ -117,6 +117,9 @@ describe('helpers', () => {
     expect(resolveModel(c, 'a', undefined)).toEqual({ agyModel: 'real-a', effort: 'low' });
     expect(resolveModel(c, 'a', 'high')).toEqual({ agyModel: 'real-a', effort: 'high' });
     expect(resolveModel(c, 'other', undefined)).toEqual({ agyModel: 'other' });
+    const withDefault = config({ models: { a: { agyModel: 'real-a' }, '*': { agyModel: 'fallback' } } });
+    expect(resolveModel(withDefault, 'gpt-5', undefined)).toEqual({ agyModel: 'fallback' });
+    expect(resolveModel(withDefault, 'a', undefined)).toEqual({ agyModel: 'real-a' });
   });
 
   it('addUsage sums optional fields', () => {

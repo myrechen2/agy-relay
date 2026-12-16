@@ -89,16 +89,20 @@ describe('createGuard().prepare', () => {
 });
 
 describe('createGuard() helpers', () => {
-  it('runSpecFor passes mode and sandbox from config and paths from the isolation', async () => {
+  it('runSpecFor passes mode and sandbox from config; --settings only when passSettings is on', async () => {
     const guard = createGuard(config({ workspaceRoot: root }));
     const iso = await guard.prepare('s1');
-    expect(guard.runSpecFor(iso)).toEqual({
-      cwd: iso.cwd,
+    expect(guard.runSpecFor(iso)).toEqual({ cwd: iso.cwd, mode: 'plan', sandbox: true });
+    await iso.dispose();
+    const withSettings = createGuard(config({ workspaceRoot: root }), { passSettings: true });
+    const iso2 = await withSettings.prepare('s2');
+    expect(withSettings.runSpecFor(iso2)).toEqual({
+      cwd: iso2.cwd,
       mode: 'plan',
       sandbox: true,
-      settingsPath: iso.settingsPath,
+      settingsPath: iso2.settingsPath,
     });
-    await iso.dispose();
+    await iso2.dispose();
   });
 
   it('audit uses config.guard.onToolUse and the resolved root', () => {

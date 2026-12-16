@@ -50,13 +50,27 @@ export async function listen(opts: ServerOptions): Promise<RunningServer> {
   const logger = opts.logger ?? silent;
   opts.logger?.addSecret?.(opts.apiKey);
   const guard = createGuard(config, { logger });
+  const backend = opts.backend ?? defaultBackend(config);
   const core = createRelayCore({
     config,
-    backend: opts.backend ?? defaultBackend(config),
+    backend,
     guard,
     logger,
     ...(opts.recorder ? { recorder: opts.recorder } : {}),
   });
+  const withLogin = backend as Partial<Pick<OneShotBackend, 'loginStatus'>>;
+  if (typeof withLogin.loginStatus === 'function') {
+    // Health check only: agy opens a browser and blocks for 60 s on every request when signed out (spike S0 F3).
+    void withLogin.loginStatus.call(backend).then((signedIn) => {
+      if (signedIn === false) {
+        logger.warn('agy is not signed in: run "agy login" in a terminal before using Codex with the relay');
+      } else if (signedIn === undefined) {
+        logger.warn('could not check the agy login status (agy login --status gave no clear answer)');
+      } else {
+        logger.info('agy is signed in');
+      }
+    });
+  }
   guard
     .sweepStale(STALE_WORKSPACE_MS)
     .then((removed) => {

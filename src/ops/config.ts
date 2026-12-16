@@ -31,6 +31,7 @@ const FORBIDDEN_EXTRA_ARGS = [
   '--settings',
   '--remote-agent',
   '--remote-control',
+  '--disable-slash-commands',
 ];
 
 type Json = Record<string, unknown>;

@@ -24,6 +24,11 @@ export interface GuardOptions {
   readOnlyTools?: readonly string[];
   /** Extra --settings keys; only keys in KNOWN_SETTINGS_KEYS are accepted. */
   extraSettings?: Record<string, unknown>;
+  /**
+   * Pass the settings file to agy with --settings. Off by default until the spike confirms the keys
+   * (docs/02 §6.6 layer 4: "MVP 默认不传"); the file is still written so it can be inspected.
+   */
+  passSettings?: boolean;
   logger?: GuardLogger;
 }
 
@@ -142,7 +147,7 @@ export function createGuard(config: RelayConfig, opts: GuardOptions = {}): Works
       cwd: isolation.cwd,
       mode: config.agy.mode,
       sandbox: config.agy.sandbox,
-      settingsPath: isolation.settingsPath,
+      ...(opts.passSettings ? { settingsPath: isolation.settingsPath } : {}),
     };
   }
 

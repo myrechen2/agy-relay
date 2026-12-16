@@ -144,13 +144,20 @@ export function addUsage(a: AgyUsage | undefined, b: AgyUsage | undefined): AgyU
   return sum;
 }
 
-/** Codex model name -> agy model and effort (docs/02 §6.4). reasoning.effort beats the configured effort. */
+/** config.models key that applies to every Codex model name without an entry of its own. */
+export const DEFAULT_MODEL_KEY = '*';
+
+/**
+ * Codex model name -> agy model and effort (docs/02 §6.4). reasoning.effort beats the configured effort.
+ * Lookup: the exact name, then the "*" entry, then the name itself. agy is always given a --model: plan mode
+ * fails with "plan model not specified" without one (spike S0 F1).
+ */
 export function resolveModel(
   config: RelayConfig,
   model: string,
   effort: Effort | undefined,
 ): { agyModel: string; effort?: Effort } {
-  const entry = config.models[model];
+  const entry = config.models[model] ?? config.models[DEFAULT_MODEL_KEY];
   const out: { agyModel: string; effort?: Effort } = { agyModel: entry?.agyModel ?? model };
   const e = effort ?? entry?.effort;
   if (e) out.effort = e;
@@ -435,7 +442,7 @@ export function createRelayCore(opts: RelayCoreOptions): RelayCore {
   }
 
   async function listModels(): Promise<string[]> {
-    const aliases = Object.keys(config.models);
+    const aliases = Object.keys(config.models).filter((k) => k !== DEFAULT_MODEL_KEY);
     const now = Date.now();
     if (!modelsCache || now - modelsCache.at > modelsCacheMs) {
       try {

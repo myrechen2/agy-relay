@@ -28,7 +28,6 @@ describe('buildRunArgs', () => {
       'stream-json',
       '--output-format',
       'stream-json',
-      '--disable-slash-commands',
       '--mode',
       'plan',
       '--sandbox',
@@ -48,13 +47,7 @@ describe('buildRunArgs', () => {
 
   it('omits optional flags and --mode for mode "default"', () => {
     const args = buildRunArgs(spec({ mode: 'default', sandbox: false }));
-    expect(args).toEqual([
-      '--input-format',
-      'stream-json',
-      '--output-format',
-      'stream-json',
-      '--disable-slash-commands',
-    ]);
+    expect(args).toEqual(['--input-format', 'stream-json', '--output-format', 'stream-json']);
   });
 
   it('passes --conversation for P2 resumes', () => {
@@ -68,12 +61,17 @@ describe('buildRunArgs', () => {
     ]);
   });
 
-  it.each([['-p'], ['--print'], ['-print'], ['--dangerously-skip-permissions'], ['--add-dir=/repo'], ['-c']])(
-    'refuses the forbidden extra arg %s',
-    (flag) => {
-      expect(() => buildRunArgs(spec(), [flag])).toThrow(RelayError);
-    },
-  );
+  it.each([
+    ['-p'],
+    ['--print'],
+    ['-print'],
+    ['--dangerously-skip-permissions'],
+    ['--add-dir=/repo'],
+    ['-c'],
+    ['--disable-slash-commands'],
+  ])('refuses the forbidden extra arg %s', (flag) => {
+    expect(() => buildRunArgs(spec(), [flag])).toThrow(RelayError);
+  });
 
   it.each([['--mode'], ['--mode=auto'], ['--output-format'], ['--json-schema'], ['-model']])(
     'refuses extra args that override the spec: %s',
@@ -104,6 +102,13 @@ describe('stdinLineFor', () => {
     expect(l.endsWith('\n')).toBe(true);
     expect(l.slice(0, -1)).not.toContain('\n');
     expect(JSON.parse(l)).toEqual({ event: 'user', message: { content: prompt } });
+  });
+
+  it('never lets the prompt start with "/" (slash commands stay enabled for plan mode)', () => {
+    const content = (JSON.parse(stdinLineFor('  /plan do things')) as { message: { content: string } })
+      .message.content;
+    expect(content.trimStart().startsWith('/')).toBe(false);
+    expect(content).toContain('/plan do things');
   });
 });
 

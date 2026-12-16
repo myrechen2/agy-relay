@@ -15,7 +15,8 @@ function tomlString(s: string): string {
 /** The ~/.codex/config.toml block from design §2.1, filled in from the effective config. */
 export function codexConfigSnippet(config: RelayConfig, o: SnippetOptions = {}): string {
   const host = config.listen.host === '::1' ? '[::1]' : config.listen.host;
-  const model = o.model ?? Object.keys(config.models)[0] ?? 'gemini-3.1-pro';
+  // "*" is the relay's catch-all entry, not a name Codex should send.
+  const model = o.model ?? Object.keys(config.models).find((k) => k !== '*') ?? 'gemini-3.1-pro';
   const lines = [
     '# Add to %USERPROFILE%\\.codex\\config.toml (user-level; project .codex/config.toml ignores providers)',
     `model = ${tomlString(model)}`,

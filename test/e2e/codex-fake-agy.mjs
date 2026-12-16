@@ -7,6 +7,7 @@
 //   node test/e2e/codex-fake-agy.mjs [--codex <path to codex>] [--keep]
 //
 // Needs Codex CLI (npm i -g @openai/codex). Exits 0 on success, 1 on failure.
+/* global console, setTimeout, clearTimeout, fetch */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';

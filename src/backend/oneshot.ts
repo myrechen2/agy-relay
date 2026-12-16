@@ -1,7 +1,7 @@
 /**
  * OneShotBackend (T6, ADR-001): one agy process per request.
  *
- *   agy --input-format stream-json --output-format stream-json --disable-slash-commands --mode plan ...
+ *   agy --input-format stream-json --output-format stream-json --mode plan --model <m> ...
  *   stdin: {"event":"user","message":{"content":"<prompt>"}}\n, then stdin is closed
  *
  * run() resolves with the last `result` event, or with a synthetic ERROR result when agy exits without one
@@ -51,7 +51,17 @@ export interface OneShotBackendOptions {
   checkArgs?: (args: readonly string[]) => void;
 }
 
-type StopReason = 'timeout' | 'abort' | 'callback' | 'linger';
+type StopReason = 'timeout' | 'abort' | 'callback' | 'linger' | 'auth';
+
+/**
+ * agy's interactive login prompt on stderr (spike S0 run 1, agy 1.5.32): it opens a browser and waits 60 s for a
+ * code on stdin, which in headless use never comes. Seeing it means "not signed in": stop at once.
+ */
+export const AUTH_PROMPT =
+  /Authentication required|accounts\.google\.com\/o\/oauth2|paste the authorization code/i;
+
+export const AUTH_REQUIRED_MESSAGE =
+  'authentication required: agy is not signed in and asked for a browser login';
 
 export class OneShotBackend implements AgyBackend {
   private readonly opts: Required<Omit<OneShotBackendOptions, 'utilityCwd' | 'checkArgs'>> &
@@ -126,7 +136,11 @@ export class OneShotBackend implements AgyBackend {
     child.stdout!.on('data', (c: Buffer) => handleStdout(out.push(c)));
     child.stderr!.on('data', (c: Buffer) => {
       stderr.append(c.toString('utf8'));
-      for (const line of err.push(c)) if (typeof line === 'string') emit({ type: 'stderr', line });
+      for (const line of err.push(c)) {
+        if (typeof line !== 'string') continue;
+        if (AUTH_PROMPT.test(line) && !lastResult) stop('auth');
+        emit({ type: 'stderr', line });
+      }
     });
 
     const timer = setTimeout(() => stop('timeout'), spec.timeoutMs);
@@ -157,6 +171,19 @@ export class OneShotBackend implements AgyBackend {
         throw abortReason(spec.signal);
       case 'timeout':
         throw new RelayError('agy_timeout', `agy did not finish within ${spec.timeoutMs} ms`, { stderrTail });
+      case 'auth': {
+        // An ERROR result like agy's own after its 60 s wait, minus the wait; the contract maps it to auth_required.
+        const res: AgyResult = {
+          conversationId: initConversationId ?? '',
+          status: 'ERROR',
+          response: '',
+          error: AUTH_REQUIRED_MESSAGE,
+          exitCode,
+          synthetic: true,
+        };
+        if (stderrTail) res.stderrTail = stderrTail;
+        return res;
+      }
       default:
         break;
     }
@@ -197,6 +224,24 @@ export class OneShotBackend implements AgyBackend {
     }
   }
 
+  /**
+   * `agy login --status` (agy 1.5.x): exit 0 = signed in, 1 = not signed in; never opens a browser. Used as a
+   * start-up health check. Resolves undefined when the answer is unclear (old agy, timeout, other exit codes).
+   */
+  async loginStatus(): Promise<boolean | undefined> {
+    try {
+      await this.utility(['login', '--status']);
+      return true;
+    } catch (err) {
+      if (err instanceof RelayError) {
+        if (err.code === 'auth_required') return false;
+        const code = (err.detail as { exitCode?: unknown } | undefined)?.exitCode;
+        if (err.code === 'agy_failed' && code === 1) return false;
+      }
+      return undefined;
+    }
+  }
+
   private spawn(args: string[], cwd: string): ChildProcess {
     return spawnNoShell({
       file: this.opts.agyPath,
@@ -217,7 +262,14 @@ export class OneShotBackend implements AgyBackend {
     let stdout = '';
     const stderr = new TailBuffer(this.opts.stderrTailChars);
     child.stdout!.setEncoding('utf8').on('data', (s: string) => (stdout += s));
-    child.stderr!.setEncoding('utf8').on('data', (s: string) => stderr.append(s));
+    let authPrompt = false;
+    child.stderr!.setEncoding('utf8').on('data', (s: string) => {
+      stderr.append(s);
+      if (!authPrompt && AUTH_PROMPT.test(s)) {
+        authPrompt = true;
+        void killTree(child, this.opts.killGraceMs);
+      }
+    });
     child.stdin!.on('error', () => {});
     child.stdin!.end();
     let timedOut = false;
@@ -226,6 +278,7 @@ export class OneShotBackend implements AgyBackend {
       void killTree(child, this.opts.killGraceMs);
     }, this.opts.utilityTimeoutMs);
     const code = await closed.finally(() => clearTimeout(timer));
+    if (authPrompt) throw new RelayError('auth_required', AUTH_REQUIRED_MESSAGE, { exitCode: code });
     if (timedOut) {
       throw new RelayError(
         'agy_timeout',

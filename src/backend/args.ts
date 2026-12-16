@@ -24,13 +24,14 @@ const FORBIDDEN_FLAGS = new Set([
   'hub',
   'remote-agent',
   'remote-control',
+  // S0 run 1 (agy 1.5.32): makes --mode plan a no-op ("plan" is a /plan prefix under the hood).
+  'disable-slash-commands',
 ]);
 
 /** Set by buildRunArgs from the spec; extraArgs must not override them. */
 const MANAGED_FLAGS = new Set([
   'input-format',
   'output-format',
-  'disable-slash-commands',
   'mode',
   'sandbox',
   'model',
@@ -75,13 +76,9 @@ export function buildRunArgs(spec: AgyRunSpec, extraArgs: readonly string[] = []
       throw new RelayError('internal', `agy.extraArgs must not set ${a}; it comes from the run spec`);
     }
   }
-  const args = [
-    '--input-format',
-    'stream-json',
-    '--output-format',
-    'stream-json',
-    '--disable-slash-commands',
-  ];
+  // No --disable-slash-commands: it turns plan mode off (S0 run 1). stdinLineFor keeps the prompt from
+  // starting with "/" instead.
+  const args = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
   if (spec.mode === 'plan') args.push('--mode', 'plan');
   if (spec.sandbox) args.push('--sandbox');
   if (spec.model) args.push('--model', checkValue('--model', spec.model));
@@ -97,7 +94,12 @@ export function buildRunArgs(spec: AgyRunSpec, extraArgs: readonly string[] = []
   return args;
 }
 
-/** The single stdin line that carries the prompt. Ends with "\n"; the caller closes stdin after it. */
+/**
+ * The single stdin line that carries the prompt. Ends with "\n"; the caller closes stdin after it.
+ * Slash commands stay enabled (plan mode needs them), so a prompt that would start with "/" gets a prefix.
+ * The rendered prompt always starts with <relay_role>; this is a backstop.
+ */
 export function stdinLineFor(prompt: string): string {
-  return JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
+  const content = prompt.trimStart().startsWith('/') ? `Prompt:\n${prompt}` : prompt;
+  return JSON.stringify({ event: 'user', message: { content } }) + '\n';
 }

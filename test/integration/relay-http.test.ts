@@ -57,6 +57,8 @@ function toolStep(name: string, params: Record<string, unknown>) {
   };
 }
 
+const TEXT: FakeAgyScenario = { steps: [INIT, result({ message: 'hi', tool_calls: [] })] };
+
 const types = (events: ResponsesStreamEvent[]) => events.map((e) => e.type);
 const doneItems = (events: ResponsesStreamEvent[]) =>
   events.flatMap((e) => (e.type === 'response.output_item.done' ? [e.item] : []));
@@ -109,7 +111,7 @@ describe('POST /v1/responses with fake-agy', () => {
   it('follow-up turns with function_call_output render the tool result in the prompt', async () => {
     h = await startRelay({ scenario: 'text-answer' });
     await h.post(codexBody('03-tool-turn-request-2-with-function_call_output.json'));
-    const [rec] = h.fake.records();
+    const [rec] = h.runs();
     const prompt = (JSON.parse(rec!.stdinLines[0]!) as { message: { content: string } }).message.content;
     expect(prompt).toMatch(/<tool_call id="call_1" name="exec_command">/);
     expect(prompt).toMatch(/<tool_result id="call_1" name="exec_command">/);
@@ -119,7 +121,7 @@ describe('POST /v1/responses with fake-agy', () => {
   it('applies the tool allowlist once: prompt and schema only list allowed tools', async () => {
     h = await startRelay({ scenario: 'text-answer' });
     await h.post(codexBody());
-    const [rec] = h.fake.records();
+    const [rec] = h.runs();
     const prompt = (JSON.parse(rec!.stdinLines[0]!) as { message: { content: string } }).message.content;
     expect(prompt).toContain('<tool name="exec_command">');
     expect(prompt).toContain('<tool name="view_image">');
@@ -132,7 +134,7 @@ describe('POST /v1/responses with fake-agy', () => {
   it('I4: contract failure is retried with a repair note, then succeeds', async () => {
     h = await startRelay({ scenario: 'contract-retry' });
     const res = await h.post(codexBody());
-    const recs = h.fake.records();
+    const recs = h.runs();
     expect(recs).toHaveLength(2);
     expect(recs[0]!.stdin).not.toContain('<repair_note>');
     expect(recs[1]!.stdin).toContain('<repair_note>');
@@ -152,7 +154,7 @@ describe('POST /v1/responses with fake-agy', () => {
     };
     h = await startRelay({ scenario: prose });
     const res = await h.post(codexBody());
-    expect(h.fake.records()).toHaveLength(2); // maxRetries = 1
+    expect(h.runs()).toHaveLength(2); // maxRetries = 1
     const items = doneItems(res.events);
     expect(items).toHaveLength(1);
     expect((items[0] as OutputMessageItem).content[0]!.text).toBe('I would run ls.');
@@ -176,14 +178,14 @@ describe('POST /v1/responses with fake-agy', () => {
     h = await startRelay({ scenario: 'hang-after-init' });
     const ac = new AbortController();
     const pending = h.post(codexBody(), { signal: ac.signal }).catch((e: unknown) => e);
-    const [rec] = await h.fake.waitForRecords(1);
+    const [rec] = await h.waitForRuns(1);
     expect(rec).toBeDefined();
     // wait until the grandchild exists
     const deadline = Date.now() + 5_000;
     let r = rec!;
     while (r.grandchildPids.length === 0 && Date.now() < deadline) {
       await new Promise((res) => setTimeout(res, 50));
-      r = h.fake.records()[0]!;
+      r = h.runs()[0]!;
     }
     ac.abort();
     await pending;
@@ -201,12 +203,15 @@ describe('POST /v1/responses with fake-agy', () => {
     expect(failed.type).toBe('response.failed');
     expect(failed.response.error?.code).toBe('rate_limit_exceeded');
     expect(failed.response.error?.message).toMatch(/quota/i);
-    expect(h.fake.records()).toHaveLength(1); // fatal: no retry
+    expect(h.runs()).toHaveLength(1); // fatal: no retry
   });
 
-  it('auth required -> response.failed telling the user to run agy login', async () => {
+  it('auth required -> agy is killed at its login prompt; response.failed tells the user to run agy login', async () => {
     h = await startRelay({ scenario: 'auth-required' });
+    const started = Date.now();
     const res = await h.post(codexBody());
+    expect(Date.now() - started).toBeLessThan(15_000); // agy itself would wait 60 s
+    expect(h.runs()).toHaveLength(1); // fatal: no retry
     const failed = last(res.events) as Extract<ResponsesStreamEvent, { type: 'response.failed' }>;
     expect(failed.response.error?.message).toContain('agy login');
   });
@@ -229,7 +234,7 @@ describe('POST /v1/responses with fake-agy', () => {
     it('warn: logs the tool use and keeps the answer', async () => {
       h = await startRelay({ scenario: ownTool, config: { guard: { onToolUse: 'warn' } } });
       const res = await h.post(codexBody());
-      expect(h.fake.records()).toHaveLength(1);
+      expect(h.runs()).toHaveLength(1);
       expect(last(res.events).type).toBe('response.completed');
       const warn = h.logs.find((l) => l.msg === 'guard: agy used its own tools');
       expect(String(warn?.fields.reason)).toContain('run_command');
@@ -238,7 +243,7 @@ describe('POST /v1/responses with fake-agy', () => {
     it('abort: kills agy and retries with a stronger note', async () => {
       h = await startRelay({ scenario: ownTool, config: { guard: { onToolUse: 'abort' } } });
       const res = await h.post(codexBody());
-      const recs = h.fake.records();
+      const recs = h.runs();
       expect(recs).toHaveLength(2);
       expect(recs[1]!.stdin).toContain('you used one of your own tools');
       const msg = doneItems(res.events)[0] as OutputMessageItem;
@@ -262,7 +267,7 @@ describe('POST /v1/responses with fake-agy', () => {
     expect((await h.post(codexBody(), { key: 'wrong-key-wrong-key' })).status).toBe(401);
     expect((await h.post(codexBody(), { key: null })).status).toBe(401);
     expect((await h.fetch('/v1/models', { key: null })).status).toBe(401);
-    expect(h.fake.records()).toHaveLength(0);
+    expect(h.runs()).toHaveLength(0);
     expect((await h.fetch('/healthz', { key: null })).status).toBe(200);
   });
 
@@ -276,7 +281,7 @@ describe('POST /v1/responses with fake-agy', () => {
       const [a, b] = await Promise.all([h.post(codexBody()), h.post(codexBody())]);
       expect(last(a.events).type).toBe('response.completed');
       expect(last(b.events), JSON.stringify(last(b.events))).toMatchObject({ type: 'response.completed' });
-      const [r1, r2] = h.fake.records();
+      const [r1, r2] = h.runs();
       expect(r2!.startedAt).toBeGreaterThanOrEqual(r1!.finishedAt!);
     });
 
@@ -296,17 +301,24 @@ describe('POST /v1/responses with fake-agy', () => {
   it('I12: agy argv and cwd are safe; the isolated dir is removed afterwards', async () => {
     h = await startRelay({ scenario: 'text-answer' });
     await h.post(codexBody(), { headers: codexHeaders() });
-    const [rec] = h.fake.records();
+    const [rec] = h.runs();
     const argv = rec!.argv;
     expect(argv).toEqual(
       expect.arrayContaining(['--input-format', 'stream-json', '--output-format', 'stream-json']),
     );
     expect(argv.join(' ')).toContain('--mode plan');
     expect(argv).toContain('--sandbox');
-    expect(argv).toContain('--disable-slash-commands');
     expect(argv).toContain('--json-schema');
-    expect(argv).toContain('--settings');
-    for (const bad of ['-p', '--print', '--prompt', '--dangerously-skip-permissions', '--add-dir']) {
+    expect(argv).toContain('--model'); // plan mode fails without a model (spike S0 F1)
+    expect(argv).not.toContain('--settings'); // off until the spike confirms the keys
+    for (const bad of [
+      '-p',
+      '--print',
+      '--prompt',
+      '--dangerously-skip-permissions',
+      '--add-dir',
+      '--disable-slash-commands',
+    ]) {
       expect(argv).not.toContain(bad);
     }
     expect(rec!.cwd.startsWith(h.workspaceRoot)).toBe(true);
@@ -323,9 +335,22 @@ describe('POST /v1/responses with fake-agy', () => {
     });
     const body = { ...codexBody(), reasoning: { effort: 'high', summary: 'auto' } };
     await h.post(body);
-    const argv = h.fake.records()[0]!.argv.join(' ');
+    const argv = h.runs()[0]!.argv.join(' ');
     expect(argv).toContain('--model fake-model-pro');
     expect(argv).toContain('--effort high');
+  });
+});
+
+describe('start-up', () => {
+  it('warns when agy login --status says agy is signed out', async () => {
+    h = await startRelay({
+      scenario: { ...TEXT, subcommands: { login: { stdin: 'none', steps: [], exitCode: 1 } } },
+    });
+    await expect
+      .poll(() => h!.logs.some((l) => l.level === 'warn' && l.msg.startsWith('agy is not signed in')), {
+        timeout: 5_000,
+      })
+      .toBe(true);
   });
 });
 
@@ -341,7 +366,7 @@ describe('request validation', () => {
     h = await startRelay({ scenario: 'text-answer' });
     const res = await h.post({ ...codexBody(), stream: false });
     expect(res.status).toBe(400);
-    expect(h.fake.records()).toHaveLength(0);
+    expect(h.runs()).toHaveLength(0);
   });
 
   it('unknown route -> 404 JSON', async () => {
