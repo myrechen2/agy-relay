@@ -21,8 +21,8 @@ MVP 采用 **A + stdin 送提示**:
 
 ```
 agy.exe --input-format stream-json --output-format stream-json \
-        --mode plan --sandbox --disable-slash-commands \
-        --settings <file> --json-schema <file> [--model X] [--effort Y]
+        --mode plan --sandbox \
+        --json-schema <file> --model X [--effort Y]
 stdin:  {"event":"user","message":{"content":"<渲染后的提示>"}}\n  然后关闭
 ```
 
@@ -44,3 +44,7 @@ B 与 C 作为同一 `AgyBackend` 接口的后续实现:
 
 - 每步延迟包含 agy 冷启动和 agy 自身的代理开销。第三方实测一个极简提示整轮约 **18 秒**;Codex 一个任务通常有十几到几十步,这会是体验的最大短板,需在 Spike 中量化冷启动与模型耗时各占多少。若冷启动占大头,优先做方案 B。
 - 上下文与额度开销随轮数线性增长。
+
+## 修订记录
+
+- 2026-12-16:[S0 第 1 次实跑](../spike/S0-run1-2026-12-16.md)没有拿到成功回答,冷启动数据无效(90 秒 init 疑似网络问题导致模型目录拉取超时)。命令行去掉 `--disable-slash-commands`(会让 plan 失效)和 `--settings`,`--model` 改为必填。另外确认了两条后端必须处理的输出:登录失效时 stderr 的 `Authentication required`(需立即杀进程),以及 `AGY_ERROR: {json}`(退出码 3,带 `retryable`)。传输方式的决定仍待第 2 次实跑。

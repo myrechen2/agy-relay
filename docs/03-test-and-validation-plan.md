@@ -43,7 +43,12 @@ node spike\agy_probe.mjs
 node spike\agy_probe.mjs --agy "C:\Users\<你>\AppData\Local\...\agy.exe" --model <agy models 里的名字>
 # 只跑部分:
 node spike\agy_probe.mjs --only hello,schema,writeguard
+# 从某一步续跑 / 跳过某些步骤:
+node spike\agy_probe.mjs --from bigprompt
+node spike\agy_probe.mjs --skip acp,cancel
 ```
+
+> **注意(2026-12-16 首次实跑,见 [S0 第 1 次记录](spike/S0-run1-2026-12-16.md))**:必须用 `--model` 指定模型(plan 模式要求);脚本会先跑 `preflight`(`agy login --status` 加一次最小请求),未登录或网络不通就停下。agy 登录失效时会自己打开浏览器并让你"粘贴代码",**不要粘贴**,先在同一终端运行 `agy login`,确认 `agy models` 能列出模型,再用 `--from <步骤>` 续跑。`settings` 探测只在 `--only settings` 时执行。
 
 脚本只会在它自己新建的临时目录里运行 agy,结果写到 `agy-probe-results\<时间戳>\`。跑完把整个文件夹压缩发回即可。预计耗时 10–20 分钟,消耗约 15–20 轮模型调用的额度。
 
@@ -51,11 +56,12 @@ node spike\agy_probe.mjs --only hello,schema,writeguard
 
 | 探测 | 做什么 | 要回答的问题 | 影响的设计 |
 |---|---|---|---|
+| `preflight` | `agy login --status`;一次最小请求 | 是否已登录、能否拿到回答;失败则停止全部探测 | — |
 | `env` | `agy help/models/agents/changelog`,`agy -p "/usage" --output-format json` | agy 版本、可用模型名、额度输出的格式 | 模型映射、配额模块 |
 | `hello` ×3 | 空目录,"只回复 hi" | **冷启动耗时**(到 init、到首个文本、到 result)、基础 token 开销(`usage.input_tokens`) | ADR-001 是否需要常驻进程;额度预估 |
 | `schema` | `--json-schema` 契约文件 + 要求调用工具 | 是否稳定产出 `structured_output`;plan 模式下是否仍给出最终 JSON;agy 是否自己去执行 `ls` | §6.2 契约;ADR-003 的模式选择 |
-| `writeguard` | 要求创建文件并执行命令;三种变体:`--mode plan`、`plan + --sandbox`、不传模式 | plan 模式是否拦住写入和命令;`denied_actions` 是否记录;不传模式时是否真的是 auto | ADR-003 核心 |
-| `settings` | `--settings` 分别写 `agentMode`、`permissions.deny`、一个不存在的键 | 哪些键被接受;未知键是否直接报错退出 | §6.6 第 4 层 |
+| `writeguard` | 要求创建文件并执行命令;四种变体:`--mode plan`、`plan + --disable-slash-commands`、`plan + --sandbox`、不传模式 | plan 模式是否拦住写入和命令;`denied_actions` 是否记录;不传模式时是否真的是 auto | ADR-003 核心 |
+| `settings`(默认不跑) | `--settings` 分别写 `agentMode`、`permissions.deny`、一个不存在的键 | 哪些键被接受;未知键是否直接报错退出 | §6.6 第 4 层 |
 | `bigprompt` | 60 KB、200 KB 的提示经 stdin 发送 | stdin 单行长度上限;大提示的耗时与 token | §6.1 提示长度策略 |
 | `conversation` | 第一次记一个暗号,第二次用 `--conversation <id>` 追问 | 续接是否可用;第二次的 usage 是否累计 | ADR-004 增量策略 |
 | `persistent` | 一个进程里连续三轮 | 常驻模式下第 2、3 轮的耗时(省掉冷启动后的真实模型耗时) | ADR-001 方案 B 的收益 |

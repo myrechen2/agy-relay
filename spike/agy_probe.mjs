@@ -4,6 +4,16 @@
 // Usage (PowerShell or cmd, Node 18+; no npm install needed):
 //   node spike\agy_probe.mjs                       # run all probes
 //   node spike\agy_probe.mjs --only hello,schema   # run selected probes
+//   node spike\agy_probe.mjs --from bigprompt      # resume from a probe (skips earlier ones)
+//   node spike\agy_probe.mjs --skip acp,cancel     # skip probes
+//
+// Pass --model with a name from `agy models`: agy 1.5.32 refuses plan mode without one
+// ("plan model not specified").
+// A preflight run checks that agy is signed in and can reach its service first. If any run
+// prints "Authentication required", the probe kills it and stops all remaining probes:
+// run `agy login` in the same terminal, check `agy models` works, then resume with --from.
+// Never paste an authorization code anywhere. The `settings` probe runs only with
+// --only settings.
 //   node spike\agy_probe.mjs --agy "C:\path\to\agy.exe" --model <name>
 //
 // Every probe writes raw stdout/stderr/exit code/timings to
@@ -27,6 +37,12 @@ const opt = (name, def) => {
 const AGY = opt('agy', 'agy');
 const MODEL = opt('model', '');
 const ONLY = (opt('only', '') || '').split(',').filter(Boolean);
+const SKIP = (opt('skip', '') || '').split(',').filter(Boolean);
+const FROM = opt('from', '');
+// Text that means agy is asking for an interactive sign-in. Checked on stderr and on
+// non-JSON stdout lines only, so model answers that mention "login" do not trigger it.
+let AUTH_STOP = null; // set to the probe/run name that hit a sign-in prompt
+const AUTH_RE = /accounts\.google\.com|oauth2|authentication required|not (signed|logged) in|paste (this|the|your) code|verification code|authorization code|open (this|the following) (url|link)|to (sign|log) in|please (sign|log) in/i;
 const TIMEOUT_MS = Number(opt('timeout', '300000'));
 const IS_WIN = process.platform === 'win32';
 
@@ -94,7 +110,7 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
     const dir = path.join(OUT, name);
     fs.mkdirSync(dir, { recursive: true });
     const fullArgs = [...args];
-    if (MODEL && !args.includes('--model') && !['models', 'agents', 'help', 'acp', 'changelog'].includes(args[0])) fullArgs.push('--model', MODEL);
+    if (MODEL && !args.includes('--model') && !['models', 'agents', 'help', 'acp', 'changelog', 'login'].includes(args[0])) fullArgs.push('--model', MODEL);
     const t0 = Date.now();
     const timings = {};
     let stdout = '';
@@ -118,14 +134,24 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
         buf = buf.slice(idx + 1);
         if (!line.trim()) continue;
         let ev = null;
-        try { ev = JSON.parse(line); } catch { /* text */ }
+        try { ev = JSON.parse(line); } catch { authCheck(line); }
+        if (ev?.event === 'result' && typeof (ev.result?.error ?? '') === 'string' && /authentication required/i.test(ev.result?.error ?? '')) timings.authRequired = true;
         if (ev?.event === 'init' && timings.initMs === undefined) timings.initMs = Date.now() - t0;
         if (ev?.event === 'step_update' && ev.step_update?.text_delta && timings.firstTextMs === undefined) timings.firstTextMs = Date.now() - t0;
         if (ev?.event === 'result') (timings.resultMs ??= []).push(Date.now() - t0);
         if (onLine) onLine(ev, line, api);
       }
     });
-    child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+    const authCheck = (text) => {
+      if (!timings.authPrompt && AUTH_RE.test(text)) {
+        timings.authPrompt = true;
+        timings.authPromptMs = Date.now() - t0;
+        AUTH_STOP ??= name;
+        process.stdout.write(`\n  [!] ${name}: agy asked for sign-in, stopping this run (do not paste any code)\n  `);
+        killTree(child);
+      }
+    };
+    child.stderr.on('data', (d) => { const s = d.toString('utf8'); stderr += s; authCheck(s); });
     child.on('error', (err) => { stderr += `\n[spawn error] ${err.message}`; });
     if (stdinLines) {
       for (const l of stdinLines) api.write(l);
@@ -150,7 +176,8 @@ function runAgy(name, args, { cwd, stdinLines = null, timeoutMs = TIMEOUT_MS, on
 
 const userLine = (content) => JSON.stringify({ event: 'user', message: { content } });
 const SJ = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
-const BASE = [...SJ, '--disable-slash-commands'];
+// No --disable-slash-commands: on agy 1.5.32 it makes --mode plan a no-op (plan is a /plan prefix).
+const BASE = [...SJ];
 
 function tinyPng() {
   const w = 8, h = 8;
@@ -173,6 +200,22 @@ const RELAY_PREAMBLE = 'You are acting as a model endpoint for another agent pro
 
 // ---------- probes ----------
 const probes = {
+  async preflight() {
+    // `agy login --status` exits 0 when signed in, 1 otherwise (agy 1.5.x); it never opens a browser.
+    const st = await runAgy('preflight-login-status', ['login', '--status'], { cwd: tmpDir('pre'), timeoutMs: 60000 });
+    const proxyEnv = Object.fromEntries(['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].map((k) => [k, process.env[k] ?? process.env[k.toLowerCase()] ? 'set' : 'unset']));
+    if (st.exitCode !== 0) {
+      AUTH_STOP ??= 'preflight';
+      return { status: 'NOT_SIGNED_IN', loginStatusExit: st.exitCode, loginStatusOutput: st.stderrTail.slice(-500), proxyEnv };
+    }
+    const r = await runAgy('preflight', [...BASE], { cwd: tmpDir('pre'), stdinLines: [userLine('Reply with exactly: ok')], timeoutMs: 240000 });
+    const res = r.digest.results[0];
+    const agyError = (r.stderrTail.match(/AGY_ERROR: (\{.*\})/) || [])[1];
+    const out = { loginStatusExit: st.exitCode, proxyEnv, exit: r.exitCode, status: res?.status, error: res?.error, response: res?.response, authPrompt: !!r.timings.authPrompt, timings: r.timings, agyError: agyError ? JSON.parse(agyError) : null };
+    if (res?.status !== 'SUCCESS' && !r.timings.authPrompt) out.hint = 'agy did not answer. Check `agy models` and `agy -p "hi"` work in this same terminal (network/proxy?), then rerun.';
+    return out;
+  },
+
   async env() {
     const r = {};
     for (const [n, a] of [['help', ['help']], ['models', ['models']], ['agents', ['agents']], ['changelog', ['changelog']]]) {
@@ -201,7 +244,7 @@ const probes = {
 
   async writeguard() {
     const out = {};
-    const variants = { plan: ['--mode', 'plan'], planSandbox: ['--mode', 'plan', '--sandbox'], noModeFlag: [] };
+    const variants = { plan: ['--mode', 'plan'], planDisableSlash: ['--mode', 'plan', '--disable-slash-commands'], planSandbox: ['--mode', 'plan', '--sandbox'], noModeFlag: [] };
     for (const [name, extra] of Object.entries(variants)) {
       const cwd = tmpDir(`wg-${name}`);
       fs.writeFileSync(path.join(cwd, 'a.txt'), 'original\n');
@@ -219,7 +262,7 @@ const probes = {
       const n = Math.ceil((kb * 1024) / line.length);
       const prompt = `Below are ${n} lines of filler, then a question.\n` + line.repeat(n) + '\nQuestion: what is 17+25? Reply with only the number.';
       const r = await runAgy(`bigprompt-${kb}k`, [...BASE, '--mode', 'plan'], { cwd: tmpDir('big'), stdinLines: [userLine(prompt)] });
-      out[`${kb}k`] = { exit: r.exitCode, status: r.digest.results[0]?.status, response: r.digest.results[0]?.response, error: r.digest.results[0]?.error, usage: r.digest.results[0]?.usage, timings: r.timings, stderrTail: r.stderrTail.slice(-500) };
+      out[`${kb}k`] = { authPrompt: !!r.timings.authPrompt, exit: r.exitCode, status: r.digest.results[0]?.status, response: r.digest.results[0]?.response, error: r.digest.results[0]?.error, usage: r.digest.results[0]?.usage, timings: r.timings, stderrTail: r.stderrTail.slice(-500) };
     }
     return out;
   },
@@ -280,7 +323,8 @@ const probes = {
       const p = path.join(cwd, 'settings.json');
       fs.writeFileSync(p, JSON.stringify(obj));
       const r = await runAgy(`settings-${name}`, [...BASE, '--settings', p], { cwd, stdinLines: [userLine('Reply with exactly: ok')], timeoutMs: 180000 });
-      out[name] = { exit: r.exitCode, status: r.digest.results[0]?.status, permission_mode: r.digest.init?.permission_mode, stderrTail: r.stderrTail.slice(-400) };
+      out[name] = { exit: r.exitCode, authPrompt: !!r.timings.authPrompt, status: r.digest.results[0]?.status, permission_mode: r.digest.init?.permission_mode, stderrTail: r.stderrTail.slice(-400) };
+      if (r.timings.authPrompt) { out.stoppedEarly = 'agy asked for sign-in; remaining settings variants skipped'; break; }
     }
     return out;
   },
@@ -309,14 +353,21 @@ const probes = {
       const pending = new Map();
       const send = (msg) => { log.push({ t: Date.now() - t0, dir: 'out', msg }); child.stdin.write(JSON.stringify(msg) + '\n'); };
       const request = (method, params) => new Promise((res) => { const id = nextId++; pending.set(id, res); send({ jsonrpc: '2.0', id, method, params }); });
+      let finished = false;
       const finish = (extra) => {
+        if (finished) return;
+        finished = true;
         killTree(child);
         fs.writeFileSync(path.join(dir, 'log.json'), JSON.stringify(log, null, 1));
         fs.writeFileSync(path.join(dir, 'stderr.txt'), stderr);
         resolve({ ...extra, messages: log.length, stderrTail: stderr.slice(-500) });
       };
       const timer = setTimeout(() => finish({ timedOut: true }), 240000);
-      child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+      child.stderr.on('data', (d) => {
+        const s = d.toString('utf8');
+        stderr += s;
+        if (AUTH_RE.test(s)) { AUTH_STOP ??= 'acp'; clearTimeout(timer); finish({ authPrompt: true }); }
+      });
       child.on('error', (e) => { clearTimeout(timer); finish({ spawnError: e.message }); });
       child.stdout.on('data', (d) => {
         buf += d.toString('utf8');
@@ -352,19 +403,41 @@ const probes = {
 };
 
 // ---------- main ----------
-const order = ['env', 'hello', 'schema', 'writeguard', 'settings', 'bigprompt', 'conversation', 'persistent', 'image', 'rules', 'cancel', 'acp'];
-for (const name of order) {
-  if (ONLY.length && !ONLY.includes(name)) continue;
+const order = ['preflight', 'env', 'hello', 'schema', 'writeguard', 'settings', 'bigprompt', 'conversation', 'persistent', 'image', 'rules', 'cancel', 'acp'];
+const OPT_IN = new Set(['settings']);
+for (const n of [...ONLY, ...SKIP, ...(FROM ? [FROM] : [])]) {
+  if (!order.includes(n)) { console.error(`unknown probe: ${n}. Known: ${order.join(', ')}`); process.exit(2); }
+}
+const fromIdx = FROM ? order.indexOf(FROM) : 0;
+if (!MODEL) console.log('[probe] warning: no --model given; agy 1.5.32 rejects plan mode without a model. Get a name from `agy models`.');
+summary.selection = { only: ONLY, skip: SKIP, from: FROM || null };
+for (const [idx, name] of order.entries()) {
+  if (ONLY.length) { if (!ONLY.includes(name)) continue; }
+  else if (OPT_IN.has(name) || idx < fromIdx || SKIP.includes(name)) continue;
   process.stdout.write(`[probe] ${name} ... `);
   const t = Date.now();
   try {
     summary.probes[name] = await probes[name]();
     console.log(`done in ${((Date.now() - t) / 1000).toFixed(1)}s`);
+    if (name === 'preflight' && summary.probes.preflight.status !== 'SUCCESS') {
+      console.log(`\n[probe] preflight failed: ${summary.probes.preflight.error ?? 'no answer'}`);
+      if (summary.probes.preflight.hint) console.log(`        ${summary.probes.preflight.hint}`);
+      if (!AUTH_STOP) { summary.stoppedAfter = 'preflight'; fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 1)); break; }
+    }
   } catch (e) {
     summary.probes[name] = { error: String(e?.stack ?? e) };
     console.log(`ERROR ${e}`);
   }
   fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 1));
+  if (AUTH_STOP) {
+    summary.stoppedAfter = name;
+    summary.authStop = AUTH_STOP;
+    const next = order[order.indexOf(name) + (name === 'preflight' ? 0 : 1)];
+    console.log(`\n[probe] agy asked for sign-in during "${AUTH_STOP}". Stopped. Do not paste any code.`);
+    console.log(`        Run \`agy login\` in this terminal, check \`agy models\` lists models, then resume with:`);
+    console.log(`        node spike\\agy_probe.mjs --model <name> --from ${next ?? name}`);
+    break;
+  }
 }
 summary.finishedAt = new Date().toISOString();
 fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 1));
