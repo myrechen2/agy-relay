@@ -4,7 +4,7 @@
 // back, and prints our final answer. Never touches the real agy.
 //
 //   npm run build
-//   node test/e2e/codex-fake-agy.mjs [--codex <path to codex>] [--keep]
+//   node test/e2e/codex-fake-agy.mjs [--codex <path to codex>] [--backend oneshot|acp] [--keep]
 //
 // Needs Codex CLI (npm i -g @openai/codex). Exits 0 on success, 1 on failure.
 /* global console, setTimeout, clearTimeout, fetch */
@@ -19,7 +19,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values: args } = parseArgs({
-  options: { codex: { type: 'string', default: 'codex' }, keep: { type: 'boolean', default: false } },
+  options: {
+    codex: { type: 'string', default: 'codex' },
+    backend: { type: 'string', default: 'oneshot' },
+    keep: { type: 'boolean', default: false },
+  },
 });
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -80,6 +84,34 @@ const scenario = {
     { steps: [init, resultOf({ message: FINAL, tool_calls: [] })] },
   ],
 };
+// The same two answers for the ACP backend: one agent message with the contract JSON per turn.
+const say = (out) => [
+  {
+    update: {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: JSON.stringify(out) },
+      messageId: 'm1',
+    },
+  },
+  { result: { stopReason: 'end_turn', usage: { inputTokens: 1000, outputTokens: 20, totalTokens: 1020 } } },
+];
+scenario.acp = {
+  turns: [
+    {
+      steps: say({
+        message: 'Running a command.',
+        tool_calls: [{ name: 'exec_command', arguments_json: JSON.stringify({ cmd: `echo ${MARKER}` }) }],
+      }),
+    },
+    { steps: say({ message: FINAL, tool_calls: [] }) },
+  ],
+};
+const acp = args.backend === 'acp';
+// Picked up from the relay's cwd. Needed for ACP, which checks the model against what agy offers.
+fs.writeFileSync(
+  path.join(tmp, 'agy-relay.config.json'),
+  JSON.stringify({ models: { '*': { agyModel: acp ? 'fake-model-medium' : 'fake-model-pro' } } }),
+);
 const scenarioPath = path.join(tmp, 'scenario.json');
 fs.writeFileSync(scenarioPath, JSON.stringify(scenario, null, 2));
 
@@ -130,7 +162,7 @@ const env = {
 };
 const relay = spawn(
   process.execPath,
-  [cli, 'serve', '--port', String(port), '--agy', fakeAgy, '--log-level', 'debug'],
+  [cli, 'serve', '--port', String(port), '--agy', fakeAgy, '--backend', args.backend, '--log-level', 'debug'],
   {
     cwd: tmp,
     env,
@@ -186,32 +218,48 @@ try {
   );
   console.log(`codex exit code ${codex.code}`);
 
-  const records = fs
+  const all = fs
     .readdirSync(dirs.records)
     .filter((f) => /^invocation-\d+\.json$/.test(f))
     .map((f) => JSON.parse(fs.readFileSync(path.join(dirs.records, f), 'utf8')))
-    .filter((r) => r.subcommand === null)
     .sort((a, b) => a.startedAt - b.startedAt);
+  const records = all.filter((r) => r.subcommand === null);
+  const acpProcs = all.filter((r) => r.subcommand === 'acp');
+  // One prompt text per agy turn, whichever backend ran it.
+  const prompts = acp
+    ? acpProcs.flatMap((r) =>
+        r.acp.received.filter((m) => m.method === 'session/prompt').map((m) => m.params.prompt[0].text),
+      )
+    : records.map((r) => {
+        try {
+          return JSON.parse(r.stdinLines[0]).message.content;
+        } catch {
+          return '';
+        }
+      });
 
   check(codex.code === 0, 'codex exec exits 0');
   check(codex.out.includes(FINAL), 'codex prints the final answer from fake-agy');
-  check(records.length === 2, `agy ran twice (tool call turn + answer turn), got ${records.length}`);
-  const promptOf = (r) => {
-    try {
-      return JSON.parse(r.stdinLines[0]).message.content;
-    } catch {
-      return '';
-    }
-  };
-  const second = records[1] ? promptOf(records[1]) : '';
+  check(prompts.length === 2, `agy got two turns (tool call turn + answer turn), got ${prompts.length}`);
   check(
-    /<tool_result id="call_[^"]+" name="exec_command">[\s\S]*relay-e2e-marker-42/.test(second),
+    /<tool_result id="call_[^"]+" name="exec_command">[\s\S]*relay-e2e-marker-42/.test(prompts[1] ?? ''),
     'the second prompt carries the exec_command output Codex sent back',
   );
-  check(
-    records.every((r) => r.argv.includes('--mode') && !r.argv.includes('-p') && r.cwd.startsWith(dirs.ws)),
-    'agy ran in plan mode, without -p, inside the isolated workspace root',
-  );
+  if (acp) {
+    const sessions = acpProcs.flatMap((r) => r.acp.sessions);
+    check(acpProcs.length === 1 && records.length === 0, 'one long-lived agy acp process served both turns');
+    check(
+      acpProcs.every((r) => r.argv.join(' ') === 'acp') &&
+        sessions.length === 2 &&
+        sessions.every((x) => x.cwd.startsWith(dirs.ws) && x.calls.some((c) => c.params.modeId === 'plan')),
+      'each turn ran in its own ACP session in plan mode inside the isolated workspace root',
+    );
+  } else {
+    check(
+      records.every((r) => r.argv.includes('--mode') && !r.argv.includes('-p') && r.cwd.startsWith(dirs.ws)),
+      'agy ran in plan mode, without -p, inside the isolated workspace root',
+    );
+  }
   check(!/"level":"error"/.test(relayLog), 'relay logged no errors');
   check(!relayLog.includes(KEY), 'relay log does not contain the key');
 

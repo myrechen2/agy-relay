@@ -481,3 +481,89 @@ describe('GET endpoints', () => {
     expect(body.usage).toBeDefined();
   });
 });
+
+describe('ACP backend (T17, agy.backend "acp")', () => {
+  const say = (obj: unknown) => ({
+    update: {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: JSON.stringify(obj) },
+      messageId: 'm1',
+    },
+  });
+  const END = {
+    result: { stopReason: 'end_turn', usage: { inputTokens: 50, outputTokens: 5, totalTokens: 55 } },
+  };
+  const ACP_MODELS = { '*': { agyModel: 'fake-model-medium' } };
+  const acpRecs = () => h!.fake.records().filter((r) => r.subcommand === 'acp');
+
+  it('answers through one long-lived agy acp process, one session per request in an isolated dir', async () => {
+    h = await startRelay({
+      scenario: { acp: { turns: [{ steps: [say({ message: 'hi from acp', tool_calls: [] }), END] }] } },
+      config: { agy: { backend: 'acp' }, models: ACP_MODELS },
+    });
+    for (let i = 0; i < 2; i++) {
+      const res = await h.post(codexBody());
+      expect(last(res.events).type).toBe('response.completed');
+      const msg = doneItems(res.events)[0] as OutputMessageItem;
+      expect(msg.content[0]!.text).toBe('hi from acp');
+    }
+    expect(h.runs()).toHaveLength(0);
+    const recs = acpRecs();
+    expect(recs).toHaveLength(1);
+    const sessions = recs[0]!.acp!.sessions;
+    expect(sessions).toHaveLength(2);
+    for (const s of sessions) {
+      expect(path.relative(h.workspaceRoot, s.cwd).startsWith('..')).toBe(false);
+      await expect.poll(() => existsSync(s.cwd)).toBe(false);
+    }
+  });
+
+  it('a tool call in the reply text becomes a function_call', async () => {
+    const call = { name: 'exec_command', arguments_json: JSON.stringify({ cmd: 'ls' }) };
+    h = await startRelay({
+      scenario: { acp: { turns: [{ steps: [say({ message: '', tool_calls: [call] }), END] }] } },
+      config: { agy: { backend: 'acp' }, models: ACP_MODELS },
+    });
+    const res = await h.post(codexBody());
+    const calls = doneItems(res.events).filter(
+      (i): i is OutputFunctionCallItem => i.type === 'function_call',
+    );
+    expect(calls.map((c) => [c.name, JSON.parse(c.arguments)])).toEqual([['exec_command', { cmd: 'ls' }]]);
+  });
+
+  it('guard abort cancels the ACP session and retries in a new one', async () => {
+    h = await startRelay({
+      scenario: {
+        acp: {
+          turns: [
+            {
+              steps: [
+                {
+                  update: {
+                    sessionUpdate: 'tool_call',
+                    toolCallId: 't1',
+                    title: 'Run rm -rf /',
+                    kind: 'execute',
+                    status: 'in_progress',
+                  },
+                },
+                { sleepMs: 5_000 },
+                END,
+              ],
+            },
+            { steps: [say({ message: 'clean answer', tool_calls: [] }), END] },
+          ],
+        },
+      },
+      config: { agy: { backend: 'acp' }, models: ACP_MODELS, guard: { onToolUse: 'abort' } },
+    });
+    const res = await h.post(codexBody());
+    const msg = doneItems(res.events)[0] as OutputMessageItem;
+    expect(msg.content[0]!.text).toBe('clean answer');
+    const rec = acpRecs()[0]!;
+    expect(rec.acp!.received.filter((m) => m.method === 'session/cancel')).toHaveLength(1);
+    const prompts = rec.acp!.received.filter((m) => m.method === 'session/prompt');
+    expect(JSON.stringify(prompts[1])).toContain('stopped by the relay');
+    expect(String(h.logs.find((l) => l.msg.startsWith('guard'))?.fields.reason)).toContain('acp_execute');
+  });
+});

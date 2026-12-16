@@ -96,6 +96,23 @@ curl.exe -H "Authorization: Bearer $env:AGY_RELAY_KEY" http://127.0.0.1:8787/rel
 
 Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本次请求的隔离目录(`ws\<会话>\img\`),agy 在 plan 模式下打开文件查看。只传最近 3 张,更早的换成文字说明;请求结束后连同隔离目录一起删除。
 
+## 6.2 ACP 后端(实验)
+
+默认每个请求启动一次 agy。加上下面的配置后,网关改为常驻一个 `agy acp` 进程,每个请求开一个 ACP 会话,省掉每次的启动时间:
+
+```json
+{
+  "agy": { "backend": "acp" },
+  "models": { "*": { "agyModel": "gemini-4-hydrogen-medium" } }
+}
+```
+
+- 也可以不改配置,启动时加 `--backend acp`:`node dist\cli.js serve --backend acp --record`。
+- 还在实验阶段:选模型、plan 模式、工具权限请求的处理方式都是按 ACP 规范写的,尚未在真实 agy 上验证。建议同时加 `--record`,有问题时把录制目录发给维护者。
+- agy 向网关请求的任何权限(运行命令、改文件)都会被拒绝;只有读本次请求隔离目录里的文件(网关保存的图片)会放行。
+- `agy.extraArgs` 对 ACP 后端无效。空闲 10 分钟后 agy 进程自动退出,下次请求再启动。
+- 出问题时删掉 `"backend"` 这一行即回到默认的一次性模式。
+
 ## 7. 日志、录制与隐私
 
 - 日志是每行一个 JSON,打印到网关终端的 stderr。默认不记录提示原文,只记长度和哈希;`authorization` 头和密钥永远不出现在日志里。

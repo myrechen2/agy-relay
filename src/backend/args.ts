@@ -100,6 +100,10 @@ export function buildRunArgs(spec: AgyRunSpec, extraArgs: readonly string[] = []
  * The rendered prompt always starts with <relay_role>; this is a backstop.
  */
 export function stdinLineFor(prompt: string): string {
-  const content = prompt.trimStart().startsWith('/') ? `Prompt:\n${prompt}` : prompt;
-  return JSON.stringify({ event: 'user', message: { content } }) + '\n';
+  return JSON.stringify({ event: 'user', message: { content: slashSafe(prompt) } }) + '\n';
+}
+
+/** The prompt, prefixed so that it cannot be read as an agy slash command (it would start with "/"). */
+export function slashSafe(prompt: string): string {
+  return prompt.trimStart().startsWith('/') ? `Prompt:\n${prompt}` : prompt;
 }

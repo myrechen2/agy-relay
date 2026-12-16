@@ -52,3 +52,38 @@ Strings in steps may use `{{prompt}}`, `{{promptLength}}`, `{{cwd}}`, `{{pid}}`,
 
 `invocation-<n>.json`: `pid`, `argv`, `cwd`, `subcommand`, `stdin` (raw text), `stdinClosed`, `stdinLines`,
 `runIndex`, `grandchildPids`, `startedAt`, `finishedAt`, `exitCode`.
+
+## `agy acp` (fake ACP agent)
+
+`fake-agy acp` speaks ACP (JSON-RPC 2.0, one message per line on stdin/stdout). Its answers follow the real agy
+1.5.32 session in `test/fixtures/agy/1.5.32/acp-hello.log.json`; tool calls, permission requests and cancel follow
+the ACP spec. It handles `initialize`, `session/new` (session ids `fake-session-<n>`, models `fake-model-low|medium|high`,
+config options `model` = `fake-model` and `thought_level`), `session/set_mode`, `session/set_config_option`,
+`session/set_model`, `session/close`, `session/prompt` and the `session/cancel` notification. Scenario key `acp`:
+
+```jsonc
+{
+  "acp": {
+    "startStderr": ["Authentication required ..."], // written at start-up
+    "hangOnStart": true,                              // never answer initialize
+    "exitOnStart": 1,
+    "methods": { "session/set_config_option": { "error": { "code": -32601, "message": "no" } } }, // or result / sleepMs
+    "turns": [                                        // n-th session/prompt (counted across processes); last repeats
+      {
+        "ignoreCancel": false,
+        "steps": [
+          { "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "{{prompt}}" } } },
+          { "requestPermission": { "toolCall": { "toolCallId": "t1", "kind": "execute" }, "options": [ /* ... */ ] } },
+          { "sleepMs": 100 }, { "stderr": "line" }, { "exit": 3 }, { "hang": true },
+          { "error": { "code": -32000, "message": "auth" } },
+          { "result": { "stopReason": "end_turn", "usage": { "inputTokens": 1, "outputTokens": 1, "totalTokens": 2 } } }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Strings may use `{{prompt}}`, `{{cwd}}` (the session's cwd) and `{{sessionId}}`. The record gets an `acp` field:
+`received` (every message from the client) and `sessions` (`cwd`, `mcpServers`, the `calls` made on the session,
+and the `permissionAnswers` the client gave).

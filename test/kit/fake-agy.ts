@@ -37,7 +37,44 @@ export interface FakeAgyRun {
   exitCode?: number;
 }
 
+/** One step of a fake ACP prompt turn (`agy acp`). Strings may use {{prompt}}, {{cwd}}, {{sessionId}}. */
+export type FakeAcpStep =
+  | { update: Record<string, unknown> }
+  | { requestPermission: { toolCall: Record<string, unknown>; options: Record<string, unknown>[] } }
+  | { sleepMs: number }
+  | { stderr: string }
+  | { exit: number }
+  | { hang: true }
+  | { error: { code: number; message: string } }
+  | { result: Record<string, unknown> };
+
+export interface FakeAcpTurn {
+  steps: FakeAcpStep[];
+  /** Keep going after session/cancel (simulates an agent that does not honour it). */
+  ignoreCancel?: boolean;
+}
+
+/** The fake `agy acp` agent. The n-th session/prompt plays turns[n]; the last one repeats. */
+export interface FakeAcpScenario {
+  turns?: FakeAcpTurn[];
+  /** stderr lines written at start-up (e.g. the browser-login prompt). */
+  startStderr?: string[];
+  exitOnStart?: number;
+  hangOnStart?: boolean;
+  /** Per-method overrides: a fixed result, an error, or a delay. */
+  methods?: Record<string, { result?: unknown; error?: { code: number; message: string }; sleepMs?: number }>;
+}
+
+export interface FakeAcpSessionRecord {
+  sessionId: string;
+  cwd: string;
+  mcpServers: unknown;
+  calls: { method: string; params: Record<string, unknown> }[];
+  permissionAnswers: unknown[];
+}
+
 export interface FakeAgyScenario extends Partial<FakeAgyRun> {
+  acp?: FakeAcpScenario;
   /** One entry per main invocation (the n-th run uses runs[n], the last entry repeats). */
   runs?: FakeAgyRun[];
   /** Overrides for `agy models`, `agy usage`, ... */
@@ -57,6 +94,8 @@ export interface FakeAgyRecord {
   grandchildPids: number[];
   finishedAt: number | null;
   exitCode: number | null;
+  /** `agy acp` only: every JSON-RPC message received, and the sessions created. */
+  acp?: { received: Record<string, unknown>[]; sessions: FakeAcpSessionRecord[] };
 }
 
 export interface FakeAgy {
