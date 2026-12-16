@@ -1,6 +1,6 @@
 # agy-relay
 
-> 状态:**Phase 1 设计阶段**(只有文档,尚无实现代码)
+> 状态:**M1 完成**:网关可运行,已用真实 Codex CLI + 假 agy(fake-agy)跑通工具调用往返;真实 agy 的效果待 Spike S0 第 2 次实跑。安装使用见 [docs/06-user-guide-windows.md](docs/06-user-guide-windows.md)。
 
 agy-relay 是一个运行在本机(Windows)的"透明中间人"网关:让开源的 **Codex CLI** 把一个本地地址当作 OpenAI 兼容的模型提供方,网关再把每一次模型请求转交给官方 **Google Antigravity CLI(`agy.exe`)**,拿到 Gemini 的回答后翻译回 OpenAI **Responses API** 格式(包括工具调用)。工具始终由 Codex 自己执行,agy 只负责"想",不负责"做"。
 
@@ -24,6 +24,7 @@ Antigravity 附加条款第 6 条 (b) 款明确禁止"repurposing the Antigravit
 | [docs/03-test-and-validation-plan.md](docs/03-test-and-validation-plan.md) | 测试与验证计划,含必须先在你本机跑的 agy Spike |
 | [docs/04-milestones-and-tasks.md](docs/04-milestones-and-tasks.md) | 里程碑、模块任务清单与依赖 |
 | [docs/05-research-notes.md](docs/05-research-notes.md) | 调研记录与来源(Codex 实测、agy 接口、条款) |
+| [docs/06-user-guide-windows.md](docs/06-user-guide-windows.md) | 安装与使用指南(Windows)、排错手册 |
 | [docs/adr/](docs/adr/) | 架构决策记录(ADR-000 ~ ADR-004) |
 | [docs/fixtures/codex-0.178/](docs/fixtures/codex-0.178/) | Codex CLI 0.178.0 真实请求样本(录制所得) |
 | [spike/codex_recorder.py](spike/codex_recorder.py) | 录制 Codex 请求用的极简假服务端 |
@@ -38,4 +39,5 @@ Antigravity 附加条款第 6 条 (b) 款明确禁止"repurposing the Antigravit
 
 ## 下一步
 
-先在你的 Windows 机器上跑 [Spike 清单](docs/03-test-and-validation-plan.md#2-spike-s0必须先在用户本机完成),结果决定若干设计分支,然后按 [里程碑](docs/04-milestones-and-tasks.md) 分模块开工。
+1. 在你的 Windows 机器上完成 Spike S0 第 2 次实跑(已登录、能拿到模型回答),确认 plan 模式拦截、`--json-schema`、冷启动耗时。
+2. 按[使用指南](docs/06-user-guide-windows.md)接上真实 agy 试用(M2),跑 E1、E2。进度见[里程碑](docs/04-milestones-and-tasks.md)。

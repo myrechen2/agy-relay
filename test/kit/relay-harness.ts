@@ -6,7 +6,7 @@
  *   h.fake.records()                                   // what fake-agy received
  *   await h.close();
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import type { Recorder } from '../../src/core/index.js';
 import { DEFAULT_CONFIG } from '../../src/types/index.js';
 import type { RelayConfig, ResponsesStreamEvent } from '../../src/types/index.js';
 import { createFakeAgy } from './fake-agy.js';
+import { removeTempDir } from './temp-dir.js';
 import type { FakeAgy, FakeAgyRecord, FakeAgyScenario } from './fake-agy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -178,7 +179,7 @@ export async function startRelay(opts: HarnessOptions = {}): Promise<RelayHarnes
     async close() {
       await server.close();
       await fake.cleanup();
-      rmSync(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await removeTempDir(workspaceRoot);
     },
   };
 }

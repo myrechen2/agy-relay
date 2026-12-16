@@ -9,11 +9,12 @@
  *
  * Scenario format: test/kit/fake-agy/README.md.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { removeTempDir } from './temp-dir.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FAKE_AGY_SCRIPT = path.join(here, 'fake-agy', 'fake-agy.mjs');
@@ -139,7 +140,7 @@ export function createFakeAgy(scenario?: string | FakeAgyScenario): FakeAgy {
     },
     async cleanup() {
       for (const r of records()) for (const pid of [r.pid, ...r.grandchildPids]) killQuietly(pid);
-      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await removeTempDir(root);
     },
   };
 }

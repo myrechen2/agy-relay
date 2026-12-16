@@ -122,8 +122,8 @@ class ClientGone extends Error {
 
 export function guardRepairNote(reason: string): string {
   return [
-    `Your previous attempt was stopped because you used one of your own tools (${reason}).`,
-    'You must not use any tools, read files, list directories or run commands yourself.',
+    `Your previous attempt was stopped by the relay's guard (${reason}).`,
+    'You must not use any tools of your own: do not read files, list directories or run commands yourself.',
     'Everything you need is in this prompt. To act, put tool calls in "tool_calls" and Codex will run them.',
     'Reply with the JSON object only.',
   ].join('\n');
@@ -406,7 +406,7 @@ export function createRelayCore(opts: RelayCoreOptions): RelayCore {
           }
           throw new RelayError(
             'guard_abort',
-            `agy kept using its own tools (${guardAbort.reason}); the request was stopped`,
+            `the guard stopped agy on every attempt (${guardAbort.reason})`,
           );
         }
         throw err;

@@ -1,0 +1,120 @@
+# 06 · 安装与使用指南(Windows)
+
+| 项 | 值 |
+|---|---|
+| 版本 | v0.1(M1,配合 fake-agy 验证;真实 agy 尚在 Spike S0 第 2 次实跑中) |
+| 日期 | 2026-12-16 |
+| 适用 | Windows 10/11,PowerShell;Linux/macOS 命令类似 |
+
+> 使用前请先读 README 的"条款风险"一节和 [ADR-000](adr/ADR-000-accept-tos-risk.md)。
+
+## 1. 准备
+
+| 需要 | 怎么确认 |
+|---|---|
+| Node.js 22 或更新 | `node -v` |
+| Codex CLI | `npm i -g @openai/codex`,然后 `codex --version`(本项目按 0.178.0 验证) |
+| agy(Antigravity CLI)且已登录 | `agy login --status` 后 `$LASTEXITCODE` 为 `0`。不是 0 就先运行 `agy login` |
+| agy 能列出模型 | `agy models`,记下一个模型名,下面叫 `<agy 模型名>` |
+
+如果 `agy models` 很慢或超时,多半是 agy 访问 Google 的网络不通。agy 会读取 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`,没设置时用 Windows 系统代理。先把这一步弄顺,否则每个请求都会很慢(S0 第 1 次实跑的 90 秒启动就是这个现象)。
+
+## 2. 安装 agy-relay
+
+```powershell
+git clone https://github.com/myrechen2/agy-relay.git
+cd agy-relay
+npm ci
+npm run build
+```
+
+之后用 `node dist\cli.js <命令>` 运行。想要全局命令 `agy-relay`,可以在仓库目录执行 `npm link`。
+
+## 3. 配置
+
+在你打算启动网关的目录(例如仓库根目录)新建 `agy-relay.config.json`。最小配置只需要一个默认模型:
+
+```json
+{
+  "models": {
+    "*": { "agyModel": "<agy 模型名>" }
+  }
+}
+```
+
+- `"*"` 表示 Codex 发来的任何模型名都映射到这个 agy 模型。plan 模式下 agy 必须拿到 `--model`,否则直接报错退出。
+- 也可以给不同名字配不同模型或推理强度:`"gemini-pro": { "agyModel": "...", "effort": "high" }`。Codex 请求里的 `reasoning.effort` 优先。
+- 其余选项和默认值见[技术设计 §7](02-technical-design.md#7-配置m11)。`node dist\cli.js config` 打印最终生效的配置。
+- 配置文件也可以放在 `%LOCALAPPDATA%\agy-relay\config.json`,或用 `--config <文件>` 指定。
+
+## 4. 第一次启动
+
+```powershell
+node dist\cli.js serve
+```
+
+第一次运行会生成本地密钥(保存在 `%LOCALAPPDATA%\agy-relay\relay-key`),并打印一段 Codex 配置。随时可以用 `node dist\cli.js codex-config` 再打印一次。
+
+启动后日志里应该看到:
+
+- `agy-relay listening`,地址默认 `http://127.0.0.1:8787/v1`
+- `agy is signed in`。如果是 `agy is not signed in`,先去另一个终端运行 `agy login`
+
+## 5. 配置 Codex
+
+1. 把打印出来的配置块追加到 **用户级** `%USERPROFILE%\.codex\config.toml`。项目里的 `.codex\config.toml` 会忽略 provider 配置,放那里不生效。
+2. 按提示设置密钥环境变量,然后 **打开一个新终端** 让它生效:
+
+   ```powershell
+   setx AGY_RELAY_KEY "<打印出来的密钥>"
+   ```
+
+3. 在新终端里进入你的项目,正常使用 Codex:
+
+   ```powershell
+   cd C:\path\to\your\project
+   codex
+   ```
+
+Codex 启动时提示 `Model metadata for ... not found` 是正常的:Codex 不认识这个模型名,会用默认元数据。配置里的 `model_context_window` 就是为此准备的。
+
+## 6. 检查网关是否正常
+
+```powershell
+# 无需密钥
+curl.exe http://127.0.0.1:8787/healthz
+
+# 需要密钥
+curl.exe -H "Authorization: Bearer $env:AGY_RELAY_KEY" http://127.0.0.1:8787/v1/models
+curl.exe -H "Authorization: Bearer $env:AGY_RELAY_KEY" http://127.0.0.1:8787/relay/usage
+```
+
+`/relay/usage` 返回 `agy usage` 的原始输出,用来查看 AI Pro 剩余额度。
+
+## 7. 日志、录制与隐私
+
+- 日志是每行一个 JSON,打印到网关终端的 stderr。默认不记录提示原文,只记长度和哈希;`authorization` 头和密钥永远不出现在日志里。
+- `--log-level debug` 能看到每次 agy 运行的模型、提示大小和 agy 的 stderr。
+- `--log-prompts` 会把提示原文写进日志,仅在排查问题时打开。
+- **录制模式**:`--record` 或 `--record-dir <目录>`(默认 `.\recordings`)。每个请求一个目录,包含 Codex 请求、渲染后的提示、agy 事件流、发给 Codex 的 SSE 和最终结果。录制内容包含你的代码和命令输出,请勿外传。录制可以离线回放,用来在改代码后做回归(见 `test/kit/replay.ts`)。
+
+## 8. 排错
+
+| 现象 | 原因与处理 |
+|---|---|
+| Codex 报 401 / unauthorized | Codex 没读到密钥,或密钥不一致。确认在**新终端**里 `echo $env:AGY_RELAY_KEY` 与 `node dist\cli.js codex-config` 打印的一致 |
+| Codex 报错信息含 `agy login` | agy 登录失效。网关检测到 agy 要求浏览器登录时会立刻停止它,不会再弹浏览器等 60 秒。在终端运行 `agy login`,再重试 |
+| 报错含 `plan model not specified` | 没配模型。按第 3 节加 `"*": { "agyModel": "..." }` |
+| 报错含 `quota`、`rate limit`,Codex 显示额度类提示 | AI Pro 额度用完或被限流。`/relay/usage` 查看,等额度恢复 |
+| `agy-relay is busy` | 默认同一时间只跑一个 agy,第二个请求排队超过 `queueTimeoutMs`(默认 120 秒)。通常是开了多个 Codex 会话,或子代理同时请求 |
+| Codex 显示 stream disconnected 并自动重试 | agy 失败或超时(默认 10 分钟)。看网关日志里 `response failed` 一行的 `code` 和 `error` |
+| 每一步都很慢 | 每个请求都要冷启动一次 agy,并重放完整对话。先确认第 1 节的网络问题;S0 第 2 次实跑会给出基准数据 |
+| 日志出现 `guard: agy used its own tools` | agy 想用它自己的工具。它运行在空的隔离目录里,碰不到你的项目,默认只记录。想直接中止并重试,配置 `"guard": { "onToolUse": "abort" }` |
+| 启动报 `workspace root ... is inside the git repository` | 隔离目录落在了某个 git 仓库里,agy 会看到仓库内容。把 `workspaceRoot` 设到任何仓库之外(默认 `%LOCALAPPDATA%\agy-relay\ws`) |
+| 端口被占用(`EADDRINUSE`) | `--port 8788` 换端口,同时改 Codex 配置里的 `base_url` |
+| 回答是一段纯文本,没有执行任何命令 | agy 没按约定输出 JSON,重试后网关降级为纯文本回复。日志里 `degraded: true`。换个说法再问,或用 `--record` 录下来反馈 |
+
+## 9. 清理
+
+- 网关状态目录:`%LOCALAPPDATA%\agy-relay`(密钥、可选配置、隔离工作目录 `ws\`)。隔离目录每次请求结束就删除,崩溃残留会在下次启动时清掉超过 24 小时的。
+- 删掉 `config.toml` 里的 `[model_providers.agyrelay]` 段落,并把 `model_provider` 改回原值,Codex 就恢复原样。

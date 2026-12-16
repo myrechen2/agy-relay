@@ -1,6 +1,6 @@
 /**
  * M11 ops: config loading, redacted logging, the shared relay key, the Codex config snippet and the
- * CLI. Record/replay is task T14.
+ * CLI, and record mode (T14).
  *
  * Task: T8 (see docs/04-milestones-and-tasks.md). Design: docs/02-technical-design.md §7, §6.11.
  */
@@ -15,4 +15,12 @@ export type { SnippetOptions } from './snippet.js';
 export { defaultStateDir, currentHostEnv } from './paths.js';
 export type { HostEnv } from './paths.js';
 export { runCli, USAGE } from './run.js';
+export { createFileRecorder, readRecording, agyEventToLine, resultToWire } from './record.js';
+export type {
+  FileRecorder,
+  FileRecorderOptions,
+  FileTurnRecorder,
+  RecordedRequestInfo,
+  Recording,
+} from './record.js';
 export type { CliIo, ServeContext } from './run.js';

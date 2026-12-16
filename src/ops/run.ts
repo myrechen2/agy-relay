@@ -39,6 +39,8 @@ Options:
   --model <name>      Model name to put in the Codex config snippet
   --log-level <lvl>   debug | info | warn | error (default info)
   --log-prompts       Log prompt text (off by default; otherwise only length and hash)
+  --record            Record every request (prompts, agy events, SSE) to disk (config record.dir)
+  --record-dir <dir>  Where to record (implies --record; default ./recordings)
   -v, --version       Print the version
 `;
 
@@ -61,6 +63,8 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         model: { type: 'string' },
         'log-level': { type: 'string' },
         'log-prompts': { type: 'boolean' },
+        record: { type: 'boolean' },
+        'record-dir': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -98,6 +102,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
   if (values.agy !== undefined) overrides.agy = { path: values.agy };
   if (values['log-prompts']) overrides.logPrompts = true;
+  if (values.record || values['record-dir'] !== undefined) {
+    overrides.record = {
+      enabled: true,
+      ...(values['record-dir'] !== undefined ? { dir: values['record-dir'] } : {}),
+    };
+  }
 
   const host = io.host ?? { ...currentHostEnv(), env: io.env };
   const stateDir = defaultStateDir(host);
