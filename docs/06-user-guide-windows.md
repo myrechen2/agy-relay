@@ -71,7 +71,7 @@ node dist\cli.js serve
 powershell -ExecutionPolicy Bypass -File scripts\codex-agy.ps1
 ```
 
-菜单里选 **1** 切到 agy-relay,选 **9** 恢复原来的 Codex 配置。也可以不走菜单:
+菜单里选 **1** 切到 agy-relay,选 **9** 恢复原来的 Codex 配置。选 1 后脚本要调用 `agy models` 获取模型列表,需要等一会儿(最多约 45 秒),看到 `Codex now uses agy-relay: ...` 再进行后面的步骤。也可以不走菜单:
 
 ```powershell
 .\scripts\codex-agy.ps1 use                                  # 切到 agy-relay
