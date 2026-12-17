@@ -100,7 +100,13 @@ export interface OutputFunctionCallItem {
   type: 'function_call';
   id: string;
   call_id: string;
+  /** For a tool inside a `namespace` tool, its own name (e.g. `js`), with the namespace in `namespace`. */
   name: string;
+  /**
+   * Set for a namespaced tool (e.g. `mcp__node_repl`). Codex 0.178 rejects the flattened `ns.fn` name
+   * ("unsupported call") and routes the call by `namespace` + `name`, as it sends them back in `input`.
+   */
+  namespace?: string;
   arguments: string;
   status?: 'in_progress' | 'completed';
 }

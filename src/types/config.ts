@@ -31,11 +31,21 @@ export interface RelayConfig {
   workspaceRoot?: string;
 }
 
+/**
+ * Tools the model sees by default. Besides Codex's own shell and image tools this lets through the MCP servers
+ * behind Codex's bundled Computer Use and Browser Use plugins (`node_repl`, `cua_repl`): Codex sends them as
+ * namespaces `mcp__node_repl` / `mcp__cua_repl` (verified with Codex 0.178), or without the `mcp__` prefix when
+ * a config opts a server out of it. Other MCP servers and namespaces stay off; add `"mcp__<server>.*"` to enable one.
+ */
 export const DEFAULT_TOOL_ALLOWLIST: readonly string[] = [
   'exec_command',
   'write_stdin',
   'view_image',
   'update_plan',
+  'mcp__node_repl.*',
+  'node_repl.*',
+  'mcp__cua_repl.*',
+  'cua_repl.*',
 ];
 
 export const DEFAULT_CONFIG: RelayConfig = {
