@@ -34,7 +34,7 @@ agy-relay 让 Codex 把 agy 当成模型提供方:
 
 ## ⚠️ 先读这一段:条款风险
 
-Antigravity 附加条款第 6 条 (b) 款明确禁止"repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend"。本项目的核心形态正是这一种。项目负责人已知悉并选择自担风险,详见 [ADR-000](docs/adr/ADR-000-accept-tos-risk.md)。已知后果是 **Antigravity 使用权可能被暂停**(条款写明不影响整个 Google 账号,并有申诉渠道)。本项目坚持的底线:只调用未修改的官方 `agy` 客户端,不提取/重放 OAuth token,不直接调用任何私有 API,不共享账号。
+Antigravity 附加条款第 6 条 (b) 款明确禁止"repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend"。本项目的核心形态正是这一种。项目负责人已知悉并选择自担风险,详见 [ADR-000](docs/adr/ADR-000-accept-tos-risk.md)。已知后果是 **Antigravity 使用权可能被暂停**(条款写明不影响整个 Google 账号,并有申诉渠道)。本项目的初衷只是验证这条流程能否走通,本意并不是绕过或破解 Antigravity,所以设计上只调用未修改的官方 `agy` 客户端,不提取/重放 OAuth token,不直接调用任何私有 API,不共享账号。
 
 ## 快速开始(Windows)
 
