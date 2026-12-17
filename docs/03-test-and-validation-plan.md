@@ -24,6 +24,8 @@
 | V7 | 错误映射 | `response.failed` + `error.code=rate_limit_exceeded` 会显示我们的错误信息;`insufficient_quota` 显示固定文案;其他 code 显示为断流 |
 | V8 | 会话标识 | 请求头 `session-id`/`thread-id` 与请求体 `prompt_cache_key` 为同一会话 UUID |
 | V9 | 工具清单 | 未知模型元数据时:`exec_command`、`write_stdin`、`view_image`、`list_agent_models`、3 个 namespace 工具组、`web_search`;无 `apply_patch` 工具 |
+| V10 | MCP 工具(2026-12-17) | 配置的 MCP 服务器以 `namespace` 工具 `mcp__<server>` 出现(用模拟的 `node_repl` 验证,内含 `js`)。调用必须写成 `"name":"js","namespace":"mcp__node_repl"`;扁平名 `mcp__node_repl.js` 被拒(`unsupported call`)。MCP 结果里的图片以 `input_image` 出现在 `function_call_output.output` 中 |
+| V11 | Code Mode(2026-12-17) | 模型目录设 `tool_mode: "code_mode_only"` 时,Codex 只发一个 `custom` 工具 `exec`(Lark 语法)和 `wait`,网关无法执行;agy 目录不开 |
 
 ---
 
@@ -118,7 +120,7 @@ node spike\agy_probe.mjs --skip acp,cancel
 | I11 并发 | 同时两个请求,并发上限 1 时第二个排队 |
 | I12 参数正确性 | 断言传给 agy 的参数含 `--mode plan`、不含 `-p` 与 `--dangerously-skip-permissions`、cwd 为隔离目录 |
 
-**Codex 兼容回归**:用真实 Codex CLI(`codex exec`)对接网关 + fake-agy,跑 I1–I3,确认 Codex 能解析我们的 SSE。这一步可在 Linux CI 上运行(本次 Spike 已证明 Codex 可在容器里对接本地服务)。
+**Codex 兼容回归**:用真实 Codex CLI(`codex exec`)对接网关 + fake-agy,跑 I1–I3,确认 Codex 能解析我们的 SSE。第二次 `codex exec` 走 Computer Use:`test/kit/stub-node-repl.mjs` 冒充 `node_repl` MCP 服务器,确认 Codex 执行我们返回的命名空间调用,截图作为图片文件回到 agy 的提示里(`test/e2e/codex-fake-agy.mjs`)。这一步可在 Linux CI 上运行(本次 Spike 已证明 Codex 可在容器里对接本地服务)。
 
 ---
 
@@ -132,6 +134,7 @@ node spike\agy_probe.mjs --skip acp,cancel
 | E2 | "给 `add()` 加参数类型检查并补一个测试" | 文件被修改、测试通过、Codex 汇报 |
 | E3 | 连续追问 5 轮 | 后几轮能引用前面的内容 |
 | E4 | 看图 | 放一张截图,让模型 `view_image` 后描述(P2) |
+| E7 | Computer Use | Codex 桌面版选 agy 模型,`@computer` 打开记事本并输入一行字。记录:是否出现 `@computer`、工具名、每步延迟、Gemini 是否看懂截图、动作是否正确 |
 | E5 | 长任务 | 单步 > 3 分钟不断流 |
 | E6 | 审计 | 每次 E2E 后用户仓库的 `git status` 只包含 Codex 做的修改;网关日志中守卫告警数为 0 |
 

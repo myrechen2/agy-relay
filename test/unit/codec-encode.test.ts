@@ -183,6 +183,19 @@ describe('ResponseStream', () => {
     expect(s.decision(decision('b', [['g', '{}']])).at(-1)).toMatchObject({ output_index: 3 });
   });
 
+  it('a namespaced tool call goes out as name + namespace, as Codex 0.178 routes it', () => {
+    const s = new ResponseStream({ ids: sequentialIds() });
+    s.created();
+    const [added, done] = s.functionCall('mcp__node_repl.js', '{"code":"1"}');
+    expect(added).toMatchObject({ item: { name: 'js', namespace: 'mcp__node_repl', arguments: '' } });
+    expect(done).toMatchObject({
+      item: { type: 'function_call', name: 'js', namespace: 'mcp__node_repl', arguments: '{"code":"1"}' },
+    });
+    const [, plain] = s.functionCall('exec_command', '{}');
+    expect(plain).toMatchObject({ item: { name: 'exec_command' } });
+    expect((plain as { item: object }).item).not.toHaveProperty('namespace');
+  });
+
   it('failed maps relay error codes to the codes Codex understands', () => {
     const quota = new ResponseStream({ responseId: 'r' }).failed(
       new RelayError('quota_exhausted', 'agy quota used up; resets at 18:00'),

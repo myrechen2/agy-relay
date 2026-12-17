@@ -8,7 +8,16 @@
  * "low" for gemini-4-hydrogen-medium runs gemini-4-hydrogen-low.
  *
  * Every other field copies Codex 0.178's fallback metadata for unknown models (models-manager
- * model_info_from_slug), which is what the relay was tested with, plus the relay's context window.
+ * model_info_from_slug), which is what the relay was tested with, plus the relay's context window, and these
+ * capabilities, spelled out like DeepSeek's Codex catalog does:
+ *
+ * - Image input (`input_modalities` with "image"): Codex keeps screenshots and pasted images in the request
+ *   and offers `view_image`; the relay saves them as files agy opens (media module).
+ * - Computer Use and Browser Use (`node_repl_disabled: false`): Codex's bundled plugins run through the
+ *   `node_repl` MCP server, which reads this flag from the turn metadata. The relay lets the model see and call
+ *   its tools (`mcp__node_repl.*` in the tool allowlist).
+ * - No Code Mode (`tool_mode` left out): with it Codex sends one freeform `exec` tool the relay cannot run.
+ * - `supports_image_detail_original: false`: Codex sends screenshots resized, which keeps agy turns smaller.
  */
 import { CODEX_BASE_INSTRUCTIONS } from './codex-base-instructions.js';
 import { CODEX_AUTO_COMPACT_TOKEN_LIMIT, CODEX_CONTEXT_WINDOW } from './snippet.js';
@@ -110,6 +119,8 @@ function entry(
     experimental_supported_tools: [],
     input_modalities: ['text', 'image'],
     supports_search_tool: false,
+    node_repl_disabled: false,
+    node_repl_auto_review_required: false,
   };
 }
 

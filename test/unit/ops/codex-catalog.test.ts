@@ -42,7 +42,12 @@ describe('Codex model catalog', () => {
       auto_compact_token_limit: 50000,
       input_modalities: ['text', 'image'],
       truncation_policy: { mode: 'bytes', limit: 10000 },
+      // Computer Use / Browser Use on, Code Mode off (the relay cannot run its freeform exec tool)
+      node_repl_disabled: false,
+      node_repl_auto_review_required: false,
+      supports_image_detail_original: false,
     });
+    expect(neon).not.toHaveProperty('tool_mode');
     expect(CODEX_BASE_INSTRUCTIONS).toMatch(/^You are a coding agent running in the Codex CLI/);
   });
 

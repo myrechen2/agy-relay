@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Codex compatibility regression (docs/03 §4, task T11): a real Codex CLI talks to a real agy-relay whose
 // backend is fake-agy. Checks that Codex accepts our SSE, runs the tool call we return, sends the tool output
-// back, and prints our final answer. Never touches the real agy.
+// back, and prints our final answer. A second run does the same for Computer Use: a stub `node_repl` MCP
+// server (test/kit/stub-node-repl.mjs) stands in for the plugin's server, the model calls its `js` tool and
+// the screenshot comes back to agy as a file. Never touches the real agy.
 //
 //   npm run build
 //   node test/e2e/codex-fake-agy.mjs [--codex <path to codex>] [--backend oneshot|acp] [--keep]
@@ -32,6 +34,9 @@ const isWin = process.platform === 'win32';
 const fakeAgy = path.join(repo, 'test', 'kit', 'fake-agy', isWin ? 'fake-agy.cmd' : 'fake-agy.mjs');
 const MARKER = 'relay-e2e-marker-42';
 const FINAL = 'E2E OK: the marker came back from Codex';
+const CU_CODE = 'await computer.screenshot()';
+const CU_FINAL = 'E2E OK: the screenshot came back from node_repl';
+const stubNodeRepl = path.join(repo, 'test', 'kit', 'stub-node-repl.mjs');
 const KEY = 'e2e-relay-key-0123456789abcdef';
 
 if (!fs.existsSync(cli)) {
@@ -82,6 +87,17 @@ const scenario = {
       ],
     },
     { steps: [init, resultOf({ message: FINAL, tool_calls: [] })] },
+    // second codex exec: Computer Use through the node_repl MCP server
+    {
+      steps: [
+        init,
+        resultOf({
+          message: 'Taking a screenshot.',
+          tool_calls: [{ name: 'mcp__node_repl.js', arguments_json: JSON.stringify({ code: CU_CODE }) }],
+        }),
+      ],
+    },
+    { steps: [init, resultOf({ message: CU_FINAL, tool_calls: [] })] },
   ],
 };
 // The same two answers for the ACP backend: one agent message with the contract JSON per turn.
@@ -104,6 +120,13 @@ scenario.acp = {
       }),
     },
     { steps: say({ message: FINAL, tool_calls: [] }) },
+    {
+      steps: say({
+        message: 'Taking a screenshot.',
+        tool_calls: [{ name: 'mcp__node_repl.js', arguments_json: JSON.stringify({ code: CU_CODE }) }],
+      }),
+    },
+    { steps: say({ message: CU_FINAL, tool_calls: [] }) },
   ],
 };
 // `agy models` for codex-use's model catalog: one family with three thinking levels.
@@ -231,6 +254,13 @@ try {
     `Codex loads the catalog and lists only agy models (${slugs.join()})`,
   );
 
+  check(
+    catalog.models[0].node_repl_disabled === false &&
+      catalog.models[0].input_modalities.includes('image') &&
+      !('tool_mode' in catalog.models[0]),
+    'the catalog turns on image input and Computer Use (node_repl), and leaves Code Mode off',
+  );
+
   const codex = await run(
     args.codex,
     [
@@ -245,6 +275,28 @@ try {
     { cwd: dirs.work, env: { ...env, CODEX_HOME: dirs['codex-home'] }, timeoutMs: 180_000 },
   );
   console.log(`codex exit code ${codex.code}`);
+
+  // Computer Use: register the stub as Codex's node_repl MCP server (TOML literal strings: Windows paths).
+  const mcpLog = path.join(tmp, 'node-repl.log');
+  fs.appendFileSync(
+    path.join(dirs['codex-home'], 'config.toml'),
+    `\n[mcp_servers.node_repl]\ncommand = '${process.execPath}'\nargs = ['${stubNodeRepl}', '${mcpLog}']\n`,
+  );
+  const cu = await run(
+    args.codex,
+    [
+      'exec',
+      '--skip-git-repo-check',
+      '--dangerously-bypass-approvals-and-sandbox',
+      '-c',
+      'model_reasoning_effort="low"',
+      '-C',
+      dirs.work,
+      'Use the computer to take a screenshot and tell me what you see.',
+    ],
+    { cwd: dirs.work, env: { ...env, CODEX_HOME: dirs['codex-home'] }, timeoutMs: 180_000 },
+  );
+  console.log(`codex (computer use) exit code ${cu.code}`);
 
   const all = fs
     .readdirSync(dirs.records)
@@ -268,17 +320,17 @@ try {
 
   check(codex.code === 0, 'codex exec exits 0');
   check(codex.out.includes(FINAL), 'codex prints the final answer from fake-agy');
-  check(prompts.length === 2, `agy got two turns (tool call turn + answer turn), got ${prompts.length}`);
+  check(prompts.length === 4, `agy got four turns (two per codex exec), got ${prompts.length}`);
   check(
     /<tool_result id="call_[^"]+" name="exec_command">[\s\S]*relay-e2e-marker-42/.test(prompts[1] ?? ''),
     'the second prompt carries the exec_command output Codex sent back',
   );
   if (acp) {
     const sessions = acpProcs.flatMap((r) => r.acp.sessions);
-    check(acpProcs.length === 1 && records.length === 0, 'one long-lived agy acp process served both turns');
+    check(acpProcs.length === 1 && records.length === 0, 'one long-lived agy acp process served every turn');
     check(
       acpProcs.every((r) => r.argv.join(' ') === 'acp') &&
-        sessions.length === 2 &&
+        sessions.length === 4 &&
         sessions.every((x) => x.cwd.startsWith(dirs.ws) && x.calls.some((c) => c.params.modeId === 'plan')),
       'each turn ran in its own ACP session in plan mode inside the isolated workspace root',
     );
@@ -293,8 +345,8 @@ try {
       r.acp.sessions.flatMap((x) => x.calls.filter((c) => c.params.configId === 'thought_level')),
     );
     check(
-      levels.length === 2 && levels.every((c) => c.params.value === 'low'),
-      'effort low set the ACP thought level to low in both sessions',
+      levels.length === 4 && levels.every((c) => c.params.value === 'low'),
+      'effort low set the ACP thought level to low in every session',
     );
   } else {
     const argvs = records.map((r) => r.argv.join(' '));
@@ -303,6 +355,30 @@ try {
       `effort low picked agy's -low model and no --effort was passed (${argvs[0] ?? 'no runs'})`,
     );
   }
+  const mcpCalls = fs.existsSync(mcpLog)
+    ? fs
+        .readFileSync(mcpLog, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+        .filter((m) => m.method === 'tools/call')
+    : [];
+  check(cu.code === 0, 'codex exec (computer use) exits 0');
+  check(/<tool name="mcp__node_repl\.js">/.test(prompts[2] ?? ''), 'agy is offered the node_repl js tool');
+  check(
+    mcpCalls.length === 1 &&
+      mcpCalls[0].params.name === 'js' &&
+      mcpCalls[0].params.arguments.code === CU_CODE,
+    `Codex ran the namespaced js call on the node_repl server (${mcpCalls.length} call(s))`,
+  );
+  check(
+    /<tool_result id="call_[^"]+" name="mcp__node_repl\.js">[\s\S]*stub-screen-marker-77[\s\S]*img\/[0-9a-f]+\.png/.test(
+      prompts[3] ?? '',
+    ),
+    'the next prompt carries the node_repl output and the screenshot saved as an image file',
+  );
+  check(cu.out.includes(CU_FINAL), 'codex prints the computer-use answer from fake-agy');
+  check(!/unsupported call/.test(cu.err), 'Codex accepted the namespaced call');
   check(!/"level":"error"/.test(relayLog), 'relay logged no errors');
 
   const restore = await relayCli('codex-restore');

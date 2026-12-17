@@ -422,6 +422,84 @@ describe('images (T15)', () => {
   });
 });
 
+describe('computer use through the node_repl MCP server', () => {
+  // How Codex 0.178 sends an MCP server's tools (recorded with a stub node_repl server).
+  const NODE_REPL = {
+    type: 'namespace',
+    name: 'mcp__node_repl',
+    description: 'Tools in the mcp__node_repl namespace.',
+    tools: [
+      {
+        type: 'function',
+        name: 'js',
+        description: 'Run JavaScript in a persistent Node REPL.',
+        strict: false,
+        parameters: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] },
+      },
+    ],
+  };
+  const PNG =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const withNodeRepl = (body: Record<string, unknown>): Record<string, unknown> => ({
+    ...body,
+    tools: [...(body.tools as unknown[]), NODE_REPL],
+  });
+
+  it('the model sees the js tool and its call goes back to Codex as name + namespace', async () => {
+    h = await startRelay({
+      scenario: {
+        steps: [
+          INIT,
+          result({
+            message: 'Taking a screenshot.',
+            tool_calls: [{ name: 'mcp__node_repl.js', arguments_json: '{"code":"await screenshot()"}' }],
+          }),
+        ],
+      },
+    });
+    const res = await h.post(withNodeRepl(codexBody()));
+    const prompt = (JSON.parse(h.runs()[0]!.stdinLines[0]!) as { message: { content: string } }).message
+      .content;
+    expect(prompt).toContain('<tool name="mcp__node_repl.js">');
+    const call = doneItems(res.events).find((i) => i.type === 'function_call') as OutputFunctionCallItem;
+    expect(call).toMatchObject({
+      name: 'js',
+      namespace: 'mcp__node_repl',
+      arguments: '{"code":"await screenshot()"}',
+    });
+  });
+
+  it('the screenshot in the tool output is saved for agy and the call is paired in the transcript', async () => {
+    h = await startRelay({ scenario: 'text-answer' });
+    const body = withNodeRepl(codexBody());
+    body.input = [
+      ...(body.input as unknown[]),
+      {
+        type: 'function_call',
+        name: 'js',
+        namespace: 'mcp__node_repl',
+        arguments: '{"code":"await screenshot()"}',
+        call_id: 'call_cu1',
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_cu1',
+        output: [
+          { type: 'input_text', text: 'screenshot taken' },
+          { type: 'input_image', image_url: `data:image/png;base64,${PNG}`, detail: 'high' },
+        ],
+      },
+    ];
+    await h.post(body);
+    const prompt = (JSON.parse(h.runs()[0]!.stdinLines[0]!) as { message: { content: string } }).message
+      .content;
+    const file = `${createHash('sha256').update(Buffer.from(PNG, 'base64')).digest('hex').slice(0, 32)}.png`;
+    expect(prompt).toContain('<tool_call id="call_cu1" name="mcp__node_repl.js">');
+    expect(prompt).toMatch(/<tool_result id="call_cu1" name="mcp__node_repl.js">[\s\S]*screenshot taken/);
+    expect(prompt).toContain(`img/${file}`);
+  });
+});
+
 describe('start-up', () => {
   it('warns when agy login --status says agy is signed out', async () => {
     h = await startRelay({
