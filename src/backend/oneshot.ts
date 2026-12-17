@@ -21,7 +21,7 @@ import { assertSafeArgs, buildRunArgs, stdinLineFor } from './args.js';
 import { parseAgyLine } from './events.js';
 import { DEFAULT_MAX_LINE_CHARS, LineSplitter } from './ndjson.js';
 import type { SplitItem } from './ndjson.js';
-import { killTree, spawnNoShell, waitForSpawn } from './process.js';
+import { agyEnv, killTree, spawnNoShell, waitForSpawn } from './process.js';
 import { TailBuffer, abortReason, lastLine } from './util.js';
 
 export interface OneShotBackendOptions {
@@ -248,7 +248,7 @@ export class OneShotBackend implements AgyBackend {
       file: this.opts.agyPath,
       args: [...this.opts.prefixArgs, ...args],
       cwd,
-      env: { ...process.env, ...this.opts.env },
+      env: agyEnv(this.opts.env),
     });
   }
 
