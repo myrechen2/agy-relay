@@ -485,6 +485,7 @@ Reply now with the JSON object for your next step.
 ### 6.10 Windows 细节
 
 - 用 `child_process.spawn(agyPath, args, { shell: false, windowsHide: true })`,不经过 cmd/PowerShell,避免引号丢失;JSON 参数一律写文件后传路径。
+- `windowsHide: true` 加上全部 stdio 是管道,libuv 会用 `CREATE_NO_WINDOW` 启动 agy,agy 及其继承控制台的子进程都不显示窗口。例外是 agy 的后台自动更新:它以 `DETACHED_PROCESS` 启动 `agy --bg-updater`,后者会新开一个可见控制台(闪一下黑框,最多每 15 分钟一次)。因此网关在 Windows 上给 agy 子进程设置 `AGY_CLI_DISABLE_AUTO_UPDATE=true`(用户已设置该变量时保留用户的值)。
 - stdout 按 UTF-8 解码,按 `\n` 切行并去掉 `\r`;对超长行(>10 MB)设上限防止内存爆掉。
 - 杀进程树:`taskkill /PID <pid> /T /F`;非 Windows 用进程组 `kill(-pid)`。
 - `agy.exe` 路径:配置项 → `where agy` → 常见安装路径。

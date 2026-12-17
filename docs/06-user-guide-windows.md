@@ -174,6 +174,7 @@ Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本
 | 日志里有 `jetski: no output produced … auto-denied` | 正常。agy 自己想跑命令,被 headless 模式自动拒绝;网关会提醒它改用 tool_calls 让 Codex 执行 |
 | 日志里有 `conversation cut to fit agy input limit` | 对话超过 agy 的输入上限(约 190 KB),网关截短了旧的工具结果或省略了最早的内容。Codex 一般会先自动压缩;频繁出现可在 Codex 里用 `/compact` 或开新会话 |
 | 报错含 `invalid model selection` / `conflicts with --effort` | 旧版网关把带等级后缀的模型名和 `--effort` 一起传给了 agy。更新到最新版并重启网关;用 5.1 的脚本再选一次 1,让 Codex 只显示 agy 支持的等级 |
+| Codex 对话时偶尔闪一下黑色控制台窗口 | 旧版网关下,agy 自带的后台自动更新(最多每 15 分钟一次)会以分离进程启动 `agy --bg-updater`,它打开的控制台窗口无法被网关隐藏。新版网关给它启动的 agy 设置了 `AGY_CLI_DISABLE_AUTO_UPDATE=true`,所以不再闪;代价是网关启动的 agy 不会自己更新,请偶尔在自己的终端里直接运行一次 `agy`(或 `agy update`)。想保留网关里的自动更新,在启动网关前把这个变量设成 `false`。如果升级后仍然闪,多半来自 Codex 自己执行命令(更新 Codex 到 0.159.2 以上并运行 `codex app-server daemon update --from-cli -y`)或你在 agy 里配置的 hooks |
 | Codex 的模型菜单里还是 GPT 模型 | 没有写入模型列表。用 5.1 的脚本再选一次 1,然后完全退出并重新打开 Codex 桌面版 / IDE 插件 |
 | 回答是一段纯文本,没有执行任何命令 | agy 没按约定输出 JSON,重试后网关降级为纯文本回复。日志里 `degraded: true`。换个说法再问,或用 `--record` 录下来反馈 |
 

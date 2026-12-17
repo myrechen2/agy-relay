@@ -13,6 +13,31 @@ export interface SpawnSpec {
   env: NodeJS.ProcessEnv;
 }
 
+/** agy's documented switch for its background self-updater (Antigravity CLI troubleshooting docs). */
+export const AGY_DISABLE_AUTO_UPDATE = 'AGY_CLI_DISABLE_AUTO_UPDATE';
+
+/**
+ * Environment for an agy child: `base` (process.env) + `extra`. On Windows the background self-updater is turned
+ * off unless the user set AGY_CLI_DISABLE_AUTO_UPDATE themselves: at most every 15 minutes agy starts
+ * `agy --bg-updater` as a DETACHED_PROCESS without CREATE_NO_WINDOW, so its `agy --version` probe opens a visible
+ * console window (a brief black flash) whatever flags the relay used for agy itself. agy runs started by the user
+ * outside the relay keep updating as before.
+ */
+export function agyEnv(
+  extra: Record<string, string> | undefined,
+  base: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, ...extra };
+  if (platform === 'win32') {
+    // Windows variable names are case-insensitive; a spread copy of process.env is not.
+    const wanted = AGY_DISABLE_AUTO_UPDATE.toUpperCase();
+    const set = Object.keys(env).some((k) => k.toUpperCase() === wanted && env[k] !== undefined);
+    if (!set) env[AGY_DISABLE_AUTO_UPDATE] = 'true';
+  }
+  return env;
+}
+
 /**
  * Spawns with `shell: false`. On Windows a `.cmd`/`.bat` file cannot be spawned directly (Node refuses since
  * the CVE-2024-27980 fix), so it goes through `cmd.exe /d /s /c` with every argument quoted; arguments that

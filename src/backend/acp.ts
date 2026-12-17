@@ -26,7 +26,7 @@ import { assertSafeArgs, slashSafe } from './args.js';
 import { ACP_AUTH_REQUIRED, JsonRpcPeer, RPC_METHOD_NOT_FOUND, RpcError } from './jsonrpc.js';
 import { DEFAULT_MAX_LINE_CHARS, LineSplitter } from './ndjson.js';
 import { AUTH_PROMPT, AUTH_REQUIRED_MESSAGE, OneShotBackend } from './oneshot.js';
-import { killTree, spawnNoShell, waitForSpawn } from './process.js';
+import { agyEnv, killTree, spawnNoShell, waitForSpawn } from './process.js';
 import { TailBuffer, abortReason, lastLine } from './util.js';
 
 export interface AcpBackendOptions {
@@ -391,7 +391,7 @@ export class AcpBackend implements AgyBackend {
       file: this.opts.agyPath,
       args: [...this.opts.prefixArgs, ...args],
       cwd,
-      env: { ...process.env, ...this.opts.env },
+      env: agyEnv(this.opts.env),
     });
     await waitForSpawn(child, this.opts.agyPath);
     const proc = new AcpProcess(child, this.opts, (p) => {
