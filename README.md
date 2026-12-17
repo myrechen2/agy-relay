@@ -63,7 +63,11 @@ npm run build
 
 模型名用 `agy models` 里带等级后缀的完整 ID。
 
-**4. 把 Codex 切到网关**:双击 `scripts\codex-agy.cmd`,菜单里选 **1**。脚本会备份 `%USERPROFILE%\.codex\config.toml`,写入网关的 provider 和 agy 的模型列表,并把密钥存进环境变量 `AGY_RELAY_KEY`。结束时可以让它开一个新窗口启动网关;也可以自己启动:
+**4. 把 Codex 切到网关**:双击 `scripts\codex-agy.cmd`(或在 PowerShell 里运行 `powershell -ExecutionPolicy Bypass -File scripts\codex-agy.ps1`),菜单里选 **1**。脚本会备份 `%USERPROFILE%\.codex\config.toml`,写入网关的 provider 和 agy 的模型列表,并把密钥存进环境变量 `AGY_RELAY_KEY`。
+
+> **请等脚本执行完、确认成功后再继续。** 选 1 后,脚本会打印 `Asking agy for its models (agy models)...`,调用 agy 获取模型列表。这一步要启动 agy 并联网,需要等一会儿(最多约 45 秒),期间窗口看起来没有反应,不要关掉。看到 `Codex now uses agy-relay: ...` 才算成功,下面的 `models:` 一行列出写入 Codex 的模型。如果这一行注明 `using the built-in agy 1.5.32 list`,说明 agy 没及时响应,用的是内置列表,可以等 agy 网络正常后再选一次 1 刷新。出现红色 `[X]` 表示失败,`config.toml` 没有被修改。
+
+成功后脚本会问 `Start the relay now in a new window? [y/N]`,输入 `y` 会开一个新窗口启动网关;也可以自己在仓库目录启动:
 
 ```powershell
 node dist\cli.js serve -q
