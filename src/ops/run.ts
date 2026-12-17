@@ -12,6 +12,8 @@ export interface ServeContext {
   config: RelayConfig;
   apiKey: string;
   logger: Logger;
+  /** Called once the port is bound, with the Codex base URL (e.g. http://127.0.0.1:8787/v1). */
+  onListening?: (url: string) => void;
 }
 
 export interface CliIo {
@@ -52,6 +54,8 @@ Options:
   --model <name>      Model name to put in the Codex config (codex-config, codex-use)
   --codex-home <dir>  Codex config directory for codex-use/codex-restore (default: $CODEX_HOME or ~/.codex)
   --log-level <lvl>   debug | info | warn | error (default info)
+  -q, --quiet         Print only warnings and errors (same as --log-level warn), plus one line once
+                      the relay is listening. Use --log-level error for errors only.
   --log-prompts       Log prompt text (off by default; otherwise only length and hash)
   --record            Record every request (prompts, agy events, SSE) to disk (config record.dir)
   --record-dir <dir>  Where to record (implies --record; default ./recordings)
@@ -78,6 +82,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         model: { type: 'string' },
         'codex-home': { type: 'string' },
         'log-level': { type: 'string' },
+        quiet: { type: 'boolean', short: 'q' },
         'log-prompts': { type: 'boolean' },
         record: { type: 'boolean' },
         'record-dir': { type: 'string' },
@@ -103,7 +108,8 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.stderr(`agy-relay: unknown command: ${positionals.join(' ')}\n\n${USAGE}`);
     return 2;
   }
-  const level = (values['log-level'] ?? 'info') as LogLevel;
+  // An explicit --log-level wins over --quiet.
+  const level = (values['log-level'] ?? (values.quiet ? 'warn' : 'info')) as LogLevel;
   if (!['debug', 'info', 'warn', 'error'].includes(level)) {
     io.stderr(`agy-relay: --log-level must be debug, info, warn or error\n`);
     return 2;
@@ -202,7 +208,17 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     return 1;
   }
   try {
-    await io.startServer({ config, apiKey: key.key, logger });
+    // The info-level "listening" line is filtered out above info, so say once that the relay is up.
+    const quietStart =
+      level === 'warn' || level === 'error'
+        ? {
+            onListening: (url: string) =>
+              io.stdout(
+                `agy-relay listening on ${url} (log level ${level}: only ${level === 'warn' ? 'warnings and errors' : 'errors'} are printed)\n`,
+              ),
+          }
+        : {};
+    await io.startServer({ config, apiKey: key.key, logger, ...quietStart });
     return 0;
   } catch (e) {
     logger.error('relay stopped with an error', { error: e });

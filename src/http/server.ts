@@ -25,6 +25,8 @@ export interface ServerOptions {
   recorder?: Recorder;
   /** Overrides config.listen.port (0 = pick a free port). */
   port?: number;
+  /** Called once the port is bound, with the Codex base URL (e.g. http://127.0.0.1:8787/v1). */
+  onListening?: (url: string) => void;
 }
 
 export interface RunningServer {
@@ -117,6 +119,7 @@ export async function listen(opts: ServerOptions): Promise<RunningServer> {
   const bound = (server.address() as AddressInfo).port;
   const urlHost = host.includes(':') ? `[${host}]` : host;
   logger.info('agy-relay listening', { url: `http://${urlHost}:${bound}/v1` });
+  opts.onListening?.(`http://${urlHost}:${bound}/v1`);
 
   let closing: Promise<void> | undefined;
   return {
