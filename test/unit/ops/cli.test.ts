@@ -97,6 +97,35 @@ describe('runCli', () => {
     expect(startServer.mock.calls[1]?.[0].apiKey).toBe(ctx?.apiKey);
   });
 
+  it('--quiet keeps only warnings and errors, and says once that the relay is listening', async () => {
+    const startServer = vi.fn(async (ctx: ServeContext) => {
+      ctx.logger.info('request received');
+      ctx.logger.warn('agy output rejected');
+      ctx.logger.error('unhandled error');
+      ctx.onListening?.('http://127.0.0.1:8787/v1');
+    });
+    const a = io({ startServer });
+    expect(await runCli(['serve', '-q'], a.value)).toBe(0);
+    expect(a.err()).not.toContain('agy-relay starting');
+    expect(a.err()).not.toContain('request received');
+    expect(a.err()).toContain('agy output rejected');
+    expect(a.err()).toContain('unhandled error');
+    expect(a.out()).toContain('agy-relay listening on http://127.0.0.1:8787/v1 (log level warn');
+
+    // an explicit --log-level wins over --quiet
+    const b = io({ startServer });
+    expect(await runCli(['serve', '--quiet', '--log-level', 'error'], b.value)).toBe(0);
+    expect(b.err()).not.toContain('agy output rejected');
+    expect(b.err()).toContain('unhandled error');
+    expect(b.out()).toContain('only errors are printed');
+
+    // the default level prints the JSON "listening" line itself, so no extra line
+    const c = io({ startServer });
+    expect(await runCli(['serve'], c.value)).toBe(0);
+    expect(c.err()).toContain('request received');
+    expect(startServer.mock.calls[2]?.[0].onListening).toBeUndefined();
+  });
+
   it('serve without a server wired in exits 1 with a clear message', async () => {
     const a = io();
     expect(await runCli(['serve'], a.value)).toBe(1);

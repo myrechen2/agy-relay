@@ -153,6 +153,10 @@ Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本
 ## 7. 日志、录制与隐私
 
 - 日志是每行一个 JSON,打印到网关终端的 stderr。默认不记录提示原文,只记长度和哈希;`authorization` 头和密钥永远不出现在日志里。
+- 默认(`info`)每个请求会打印 `request received` 和 `response completed` 两行。嫌多就加 `--quiet`(简写 `-q`,等同于 `--log-level warn`):只打印警告和错误(例如 agy 未登录、agy 输出被拒、请求失败),启动成功时另外打印一行 `agy-relay listening on http://...`。只想看错误用 `--log-level error`。同时写了 `--log-level` 时以它为准。
+  ```powershell
+  node dist\cli.js serve -q
+  ```
 - `--log-level debug` 能看到每次 agy 运行的模型、提示大小和 agy 的 stderr。
 - `--log-prompts` 会把提示原文写进日志,仅在排查问题时打开。
 - **录制模式**:`--record` 或 `--record-dir <目录>`(默认 `.\recordings`)。每个请求一个目录,包含 Codex 请求、渲染后的提示、agy 事件流、发给 Codex 的 SSE 和最终结果。录制内容包含你的代码和命令输出,请勿外传。录制可以离线回放,用来在改代码后做回归(见 `test/kit/replay.ts`)。
