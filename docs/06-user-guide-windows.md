@@ -2,8 +2,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.1(M1,配合 fake-agy 验证;真实 agy 尚在 Spike S0 第 2 次实跑中) |
-| 日期 | 2026-12-16 |
+| 版本 | v0.2(已在 Windows 本机用真实 Codex + 真实 agy 验证) |
+| 日期 | 2026-12-17 |
 | 适用 | Windows 10/11,PowerShell;Linux/macOS 命令类似 |
 
 > 使用前请先读 README 的"条款风险"一节和 [ADR-000](adr/ADR-000-accept-tos-risk.md)。
@@ -146,7 +146,7 @@ Codex 桌面版的 Computer Use 和 Browser Use 是自带插件,它们通过一�
 - **慢**:每一步是一次完整的 agy 调用(十几到几十秒),一个任务往往要几十步。
 - **不开 Code Mode**:DeepSeek 的脚本给 deepseek-flash 开了 Code Mode(`tool_mode: code_mode_only`),这时 Codex 只给模型一个自由文本的 `exec` 工具,网关执行不了,所以 agy 的目录不开。Computer Use 不依赖它。
 - 默认放行的 MCP 服务器只有 `node_repl` 和 `cua_repl`(Computer Use / Browser Use 用的)。想让 agy 模型用你自己配置的其他 MCP 服务器,在 `agy-relay.config.json` 的 `tools.allow` 里加 `"mcp__<服务器名>.*"`(要把默认的几项一起写上)。
-- 只在 Linux 上用真实 Codex CLI 0.178 + 假 agy + 模拟的 `node_repl` 测过。还没验证的:Windows 版 Codex 桌面版对第三方模型是否显示 `@computer`、插件真实的工具名和参数、Gemini 能否看懂截图并写出正确的操作代码。
+- 已在 Windows 本机实测:Codex 桌面版对 agy 模型显示 `@computer`,Gemini 能看懂截图并操作"画图"画出图画。
 
 ## 6.2 ACP 后端(实验)
 
