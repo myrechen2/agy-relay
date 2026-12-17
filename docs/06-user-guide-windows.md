@@ -84,9 +84,13 @@ powershell -ExecutionPolicy Bypass -File scripts\codex-agy.ps1
 
 - **备份**:第一次切换时把 `%USERPROFILE%\.codex\config.toml` 原样存到 `%USERPROFILE%\.codex\backup-agy-relay\original-config.toml`,并记下被替换的 `model`、`model_provider` 等几行。每次写入前的版本另存为 `last-config.toml`。
 - **切换**:把 `model`、`model_provider`、`model_context_window`、`model_auto_compact_token_limit` 换成网关的值,在文件末尾写入 `[model_providers.agyrelay]`,两段都用 `# >>> agy-relay` / `# <<< agy-relay` 注释包住。MCP 服务器、项目信任设置、其他 provider 和注释都保持不动。端口和模型名取自仓库根目录的 `agy-relay.config.json`(和在那里运行 `serve` 时用的是同一份)。
+- **模型列表**:写入 `%USERPROFILE%\.codex\agy-relay-models.json` 并在 `config.toml` 里用 `model_catalog_json` 指向它。Codex(命令行、桌面版、IDE 插件)的模型菜单里就只显示 agy 的模型(Gemini 4 Hydrogen / Neon / Carbon、Claude Opus / Sonnet 5.5),推理等级也只显示该模型在 agy 里有的档位(例如 Carbon 和 Claude 没有 xhigh)。列表来自 `agy models`;agy 没响应时用内置的 agy 1.5.32 列表,输出里会注明。恢复时这个文件会被删掉,原来的 `model_catalog_json`(比如 DeepSeek 脚本写的)会放回去。
 - **密钥**:把网关密钥写进用户环境变量 `AGY_RELAY_KEY`(相当于 `setx`),当前 PowerShell 窗口也会设上。
 - **恢复**:删掉网关写入的内容,把原来的 `model`、`model_provider` 等放回原处。切换期间 Codex 新加的内容(例如新信任的项目)会保留。想要一字不差地回到切换前,可以手动把 `original-config.toml` 复制回去。
 - `dist` 没编译或比源码旧时,脚本会先运行 `npm run build`(需要已经 `npm ci`)。
+- 已经切换过的话,`git pull` 后再选一次 **1** 就会刷新设置和模型列表,备份仍是第一次切换前的那份。
+
+**推理等级怎么生效**:agy 的模型名自带等级后缀(`gemini-4-hydrogen-low` … `-xhigh`)。在 Codex 里选 Gemini 4 Hydrogen + 低,网关就运行 `gemini-4-hydrogen-low`,不会再把 `--effort` 和带后缀的模型名一起传给 agy(以前会报 `conflicts with --effort=low`)。
 
 切换之后:先在一个终端里启动网关(菜单 1 结束时可以让脚本开一个新窗口来跑 `serve`),再 **打开一个新终端** 运行 `codex`。Codex 桌面版或 IDE 插件开着的话,需要完全退出再打开。
 
@@ -169,6 +173,8 @@ Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本
 | 端口被占用(`EADDRINUSE`) | `--port 8788` 换端口,同时改 Codex 配置里的 `base_url`(用 5.1 的脚本的话,把端口写进 `agy-relay.config.json` 的 `listen.port`,再选一次 1) |
 | 日志里有 `jetski: no output produced … auto-denied` | 正常。agy 自己想跑命令,被 headless 模式自动拒绝;网关会提醒它改用 tool_calls 让 Codex 执行 |
 | 日志里有 `conversation cut to fit agy input limit` | 对话超过 agy 的输入上限(约 190 KB),网关截短了旧的工具结果或省略了最早的内容。Codex 一般会先自动压缩;频繁出现可在 Codex 里用 `/compact` 或开新会话 |
+| 报错含 `invalid model selection` / `conflicts with --effort` | 旧版网关把带等级后缀的模型名和 `--effort` 一起传给了 agy。更新到最新版并重启网关;用 5.1 的脚本再选一次 1,让 Codex 只显示 agy 支持的等级 |
+| Codex 的模型菜单里还是 GPT 模型 | 没有写入模型列表。用 5.1 的脚本再选一次 1,然后完全退出并重新打开 Codex 桌面版 / IDE 插件 |
 | 回答是一段纯文本,没有执行任何命令 | agy 没按约定输出 JSON,重试后网关降级为纯文本回复。日志里 `degraded: true`。换个说法再问,或用 `--record` 录下来反馈 |
 
 ## 9. 清理

@@ -155,21 +155,40 @@ export function addUsage(a: AgyUsage | undefined, b: AgyUsage | undefined): AgyU
 /** config.models key that applies to every Codex model name without an entry of its own. */
 export const DEFAULT_MODEL_KEY = '*';
 
+/** agy model ids carry their thinking level as a suffix (spike S0 run 2): gemini-4-hydrogen-medium. */
+const AGY_LEVEL_SUFFIX = /^(.+)-(low|medium|high|xhigh)$/;
+
+/** Relay efforts mapped onto agy's levels (low, medium, high, xhigh), as the ACP backend does. */
+const EFFORT_TO_LEVEL: Record<Effort, string> = {
+  none: 'low',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'xhigh',
+};
+
 /**
  * Codex model name -> agy model and effort (docs/02 §6.4). reasoning.effort beats the configured effort.
- * Lookup: the exact name, then the "*" entry, then the name itself. agy is always given a --model: plan mode
- * fails with "plan model not specified" without one (spike S0 F1).
+ * Lookup: the exact name, then (unless the name is itself an agy model id with a level suffix) the "*" entry,
+ * then the name itself. agy is always given a --model: plan mode fails with "plan model not specified"
+ * without one (spike S0 F1).
+ *
+ * When the agy model id has a level suffix, the effort picks the suffix instead of being sent as --effort:
+ * agy rejects `--model gemini-4-hydrogen-medium --effort low` as conflicting.
  */
 export function resolveModel(
   config: RelayConfig,
   model: string,
   effort: Effort | undefined,
 ): { agyModel: string; effort?: Effort } {
-  const entry = config.models[model] ?? config.models[DEFAULT_MODEL_KEY];
-  const out: { agyModel: string; effort?: Effort } = { agyModel: entry?.agyModel ?? model };
+  const entry =
+    config.models[model] ?? (AGY_LEVEL_SUFFIX.test(model) ? undefined : config.models[DEFAULT_MODEL_KEY]);
+  const agyModel = entry?.agyModel ?? model;
   const e = effort ?? entry?.effort;
-  if (e) out.effort = e;
-  return out;
+  const suffixed = AGY_LEVEL_SUFFIX.exec(agyModel);
+  if (suffixed) return { agyModel: e ? `${suffixed[1]}-${EFFORT_TO_LEVEL[e]}` : agyModel };
+  return e ? { agyModel, effort: e } : { agyModel };
 }
 
 /** Adds a next step to error messages Codex shows the user. */

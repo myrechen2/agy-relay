@@ -122,6 +122,23 @@ describe('helpers', () => {
     expect(resolveModel(withDefault, 'a', undefined)).toEqual({ agyModel: 'real-a' });
   });
 
+  it('resolveModel turns the effort into the level suffix of agy model ids', () => {
+    const c = config({ models: { '*': { agyModel: 'gemini-4-hydrogen-medium' } } });
+    // the reported bug: never --model ...-medium together with --effort low
+    expect(resolveModel(c, 'gpt-6.3-astra', 'low')).toEqual({ agyModel: 'gemini-4-hydrogen-low' });
+    expect(resolveModel(c, 'gpt-6.3-astra', 'max')).toEqual({ agyModel: 'gemini-4-hydrogen-xhigh' });
+    expect(resolveModel(c, 'gpt-6.3-astra', undefined)).toEqual({ agyModel: 'gemini-4-hydrogen-medium' });
+    // an agy model id from the Codex catalog is used as is, not through "*"
+    expect(resolveModel(c, 'claude-opus-5-5-medium', 'high')).toEqual({ agyModel: 'claude-opus-5-5-high' });
+    expect(resolveModel(c, 'gemini-4-neon-high', undefined)).toEqual({ agyModel: 'gemini-4-neon-high' });
+    // a configured effort counts too; models without a suffix still get --effort
+    const e = config({
+      models: { fast: { agyModel: 'gemini-4-neon-high', effort: 'low' }, o: { agyModel: 'orch' } },
+    });
+    expect(resolveModel(e, 'fast', undefined)).toEqual({ agyModel: 'gemini-4-neon-low' });
+    expect(resolveModel(e, 'o', 'high')).toEqual({ agyModel: 'orch', effort: 'high' });
+  });
+
   it('addUsage sums optional fields', () => {
     expect(addUsage(undefined, undefined)).toBeUndefined();
     expect(

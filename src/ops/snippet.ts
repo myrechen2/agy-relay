@@ -12,10 +12,19 @@ function tomlString(s: string): string {
   return JSON.stringify(s); // JSON string escapes are valid TOML basic-string escapes
 }
 
+/**
+ * The relay caps a prompt at 180,000 bytes (agy truncates above ~190 KB). Codex sees agy's input tokens
+ * (~11k of agy's own system prompt plus ours), so let it compact well before the relay has to cut.
+ */
+export const CODEX_CONTEXT_WINDOW = 64_000;
+export const CODEX_AUTO_COMPACT_TOKEN_LIMIT = 50_000;
+
 /** The relay's provider id in the Codex config (`model_provider = "agyrelay"`). */
 export const CODEX_PROVIDER_ID = 'agyrelay';
 
 export interface CodexConfigParts {
+  /** The model name Codex will send (config.toml `model`). */
+  model: string;
   /** Top-level `key = value` lines (must come before any table in config.toml). */
   topLevel: string[];
   /** The `[model_providers.agyrelay]` table, header included. */
@@ -25,16 +34,19 @@ export interface CodexConfigParts {
 /** The settings from design §2.1, filled in from the effective config. */
 export function codexConfigParts(config: RelayConfig, model?: string): CodexConfigParts {
   const host = config.listen.host === '::1' ? '[::1]' : config.listen.host;
-  // "*" is the relay's catch-all entry, not a name Codex should send.
-  const name = model ?? Object.keys(config.models).find((k) => k !== '*') ?? 'gemini-4-hydrogen-medium';
+  // "*" is the relay's catch-all entry, not a name Codex should send; its agy model id is a good default.
+  const name =
+    model ??
+    Object.keys(config.models).find((k) => k !== '*') ??
+    config.models['*']?.agyModel ??
+    'gemini-4-hydrogen-medium';
   return {
+    model: name,
     topLevel: [
       `model = ${tomlString(name)}`,
       `model_provider = "${CODEX_PROVIDER_ID}"`,
-      // The relay caps a prompt at 180,000 bytes (agy truncates above ~190 KB). Codex sees agy's input tokens
-      // (~11k of agy's own system prompt plus ours), so let it compact well before the relay has to cut.
-      'model_context_window = 64000',
-      'model_auto_compact_token_limit = 50000',
+      `model_context_window = ${CODEX_CONTEXT_WINDOW}`,
+      `model_auto_compact_token_limit = ${CODEX_AUTO_COMPACT_TOKEN_LIMIT}`,
     ],
     provider: [
       `[model_providers.${CODEX_PROVIDER_ID}]`,
