@@ -63,6 +63,39 @@ node dist\cli.js serve
 
 ## 5. 配置 Codex
 
+### 5.1 一键切换(推荐)
+
+仓库自带切换脚本,效果类似 DeepSeek 的 Codex 配置脚本:双击 `scripts\codex-agy.cmd`,或在 PowerShell 里运行
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\codex-agy.ps1
+```
+
+菜单里选 **1** 切到 agy-relay,选 **9** 恢复原来的 Codex 配置。也可以不走菜单:
+
+```powershell
+.\scripts\codex-agy.ps1 use                                  # 切到 agy-relay
+.\scripts\codex-agy.ps1 use -Model gemini-4-hydrogen-medium   # 指定写进 Codex 配置的模型名
+.\scripts\codex-agy.ps1 restore                              # 恢复
+.\scripts\codex-agy.ps1 status                               # 查看当前用的是哪套配置
+```
+
+脚本做的事(背后是 `node dist\cli.js codex-use` / `codex-restore`,装了全局命令也可以直接 `agy-relay codex-use`):
+
+- **备份**:第一次切换时把 `%USERPROFILE%\.codex\config.toml` 原样存到 `%USERPROFILE%\.codex\backup-agy-relay\original-config.toml`,并记下被替换的 `model`、`model_provider` 等几行。每次写入前的版本另存为 `last-config.toml`。
+- **切换**:把 `model`、`model_provider`、`model_context_window`、`model_auto_compact_token_limit` 换成网关的值,在文件末尾写入 `[model_providers.agyrelay]`,两段都用 `# >>> agy-relay` / `# <<< agy-relay` 注释包住。MCP 服务器、项目信任设置、其他 provider 和注释都保持不动。端口和模型名取自仓库根目录的 `agy-relay.config.json`(和在那里运行 `serve` 时用的是同一份)。
+- **密钥**:把网关密钥写进用户环境变量 `AGY_RELAY_KEY`(相当于 `setx`),当前 PowerShell 窗口也会设上。
+- **恢复**:删掉网关写入的内容,把原来的 `model`、`model_provider` 等放回原处。切换期间 Codex 新加的内容(例如新信任的项目)会保留。想要一字不差地回到切换前,可以手动把 `original-config.toml` 复制回去。
+- `dist` 没编译或比源码旧时,脚本会先运行 `npm run build`(需要已经 `npm ci`)。
+
+切换之后:先在一个终端里启动网关(菜单 1 结束时可以让脚本开一个新窗口来跑 `serve`),再 **打开一个新终端** 运行 `codex`。Codex 桌面版或 IDE 插件开着的话,需要完全退出再打开。
+
+如果 `config.toml` 里设置了默认 `profile = "..."`,脚本会提示:profile 可能覆盖 `model` 和 `model_provider`,导致 Codex 没走网关。
+
+macOS / Linux 用 `scripts/codex-agy.sh`,参数相同(`use`、`restore`、`status`)。
+
+### 5.2 手动配置
+
 1. 把打印出来的配置块追加到 **用户级** `%USERPROFILE%\.codex\config.toml`。项目里的 `.codex\config.toml` 会忽略 provider 配置,放那里不生效。
 2. 按提示设置密钥环境变量,然后 **打开一个新终端** 让它生效:
 
@@ -133,7 +166,7 @@ Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本
 | 每一步都很慢 | 每个请求都要冷启动一次 agy(约 3.5 秒),一步通常 10–15 秒(S0 第 2 次实跑)。明显更慢时先查第 1 节的网络问题。后续的 ACP 后端会省掉启动时间 |
 | 日志出现 `guard: agy used its own tools` | agy 想用它自己的工具。它运行在空的隔离目录里,碰不到你的项目,默认只记录。想直接中止并重试,配置 `"guard": { "onToolUse": "abort" }` |
 | 启动报 `workspace root ... is inside the git repository` | 隔离目录落在了某个 git 仓库里,agy 会看到仓库内容。把 `workspaceRoot` 设到任何仓库之外(默认 `%LOCALAPPDATA%\agy-relay\ws`) |
-| 端口被占用(`EADDRINUSE`) | `--port 8788` 换端口,同时改 Codex 配置里的 `base_url` |
+| 端口被占用(`EADDRINUSE`) | `--port 8788` 换端口,同时改 Codex 配置里的 `base_url`(用 5.1 的脚本的话,把端口写进 `agy-relay.config.json` 的 `listen.port`,再选一次 1) |
 | 日志里有 `jetski: no output produced … auto-denied` | 正常。agy 自己想跑命令,被 headless 模式自动拒绝;网关会提醒它改用 tool_calls 让 Codex 执行 |
 | 日志里有 `conversation cut to fit agy input limit` | 对话超过 agy 的输入上限(约 190 KB),网关截短了旧的工具结果或省略了最早的内容。Codex 一般会先自动压缩;频繁出现可在 Codex 里用 `/compact` 或开新会话 |
 | 回答是一段纯文本,没有执行任何命令 | agy 没按约定输出 JSON,重试后网关降级为纯文本回复。日志里 `degraded: true`。换个说法再问,或用 `--record` 录下来反馈 |
@@ -141,4 +174,5 @@ Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本
 ## 9. 清理
 
 - 网关状态目录:`%LOCALAPPDATA%\agy-relay`(密钥、可选配置、隔离工作目录 `ws\`)。隔离目录每次请求结束就删除,崩溃残留会在下次启动时清掉超过 24 小时的。
-- 删掉 `config.toml` 里的 `[model_providers.agyrelay]` 段落,并把 `model_provider` 改回原值,Codex 就恢复原样。
+- 用 5.1 的脚本选 9(或 `node dist\cli.js codex-restore`)恢复 Codex 配置;手动配置的话,删掉 `config.toml` 里的 `[model_providers.agyrelay]` 段落,并把 `model_provider` 改回原值。
+- 切换脚本的备份在 `%USERPROFILE%\.codex\backup-agy-relay\`,不再需要时可以删掉。

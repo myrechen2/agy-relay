@@ -3,6 +3,7 @@
  * CLI entry (`agy-relay serve`) and composition root: the only file that joins ops (config, key, logger)
  * with the HTTP server. Modules themselves never import each other outside docs/02 §3.
  */
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { startServer } from './http/index.js';
 import { runCli } from './ops/index.js';
@@ -22,4 +23,11 @@ process.exitCode = await runCli(process.argv.slice(2), {
   stderr: (t) => process.stderr.write(t),
   version,
   startServer,
+  // codex-use: persist the relay key for new terminals. setx writes HKCU\Environment and notifies Explorer.
+  setUserEnv:
+    process.platform === 'win32'
+      ? (name, value) => {
+          execFileSync('setx', [name, value], { shell: false, stdio: 'ignore', windowsHide: true });
+        }
+      : undefined,
 });

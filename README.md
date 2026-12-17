@@ -1,6 +1,6 @@
 # agy-relay
 
-> 状态:**M1 完成,M3 功能已合入**:网关可运行,已用真实 Codex CLI + 假 agy(fake-agy)跑通工具调用往返;Spike S0 两次实跑的结论已落实到代码(T12);图片按文件传给 agy(T15);录制/回放(T14);实验性 ACP 后端(T17)。真实 agy 上的效果待试用(M2)。安装使用见 [docs/06-user-guide-windows.md](docs/06-user-guide-windows.md)。
+> 状态:**M1 完成,M3 功能已合入**:网关可运行,已用真实 Codex CLI + 假 agy(fake-agy)跑通工具调用往返;Spike S0 两次实跑的结论已落实到代码(T12);图片按文件传给 agy(T15);录制/回放(T14);实验性 ACP 后端(T17)。真实 agy 上的效果待试用(M2)。安装使用见 [docs/06-user-guide-windows.md](docs/06-user-guide-windows.md);Codex 配置可以用 `scripts\codex-agy.cmd` 一键切到网关或恢复原样(指南 §5.1)。
 
 agy-relay 是一个运行在本机(Windows)的"透明中间人"网关:让开源的 **Codex CLI** 把一个本地地址当作 OpenAI 兼容的模型提供方,网关再把每一次模型请求转交给官方 **Google Antigravity CLI(`agy.exe`)**,拿到 Gemini 的回答后翻译回 OpenAI **Responses API** 格式(包括工具调用)。工具始终由 Codex 自己执行,agy 只负责"想",不负责"做"。
 

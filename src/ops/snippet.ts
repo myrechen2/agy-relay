@@ -12,28 +12,51 @@ function tomlString(s: string): string {
   return JSON.stringify(s); // JSON string escapes are valid TOML basic-string escapes
 }
 
-/** The ~/.codex/config.toml block from design §2.1, filled in from the effective config. */
-export function codexConfigSnippet(config: RelayConfig, o: SnippetOptions = {}): string {
+/** The relay's provider id in the Codex config (`model_provider = "agyrelay"`). */
+export const CODEX_PROVIDER_ID = 'agyrelay';
+
+export interface CodexConfigParts {
+  /** Top-level `key = value` lines (must come before any table in config.toml). */
+  topLevel: string[];
+  /** The `[model_providers.agyrelay]` table, header included. */
+  provider: string[];
+}
+
+/** The settings from design §2.1, filled in from the effective config. */
+export function codexConfigParts(config: RelayConfig, model?: string): CodexConfigParts {
   const host = config.listen.host === '::1' ? '[::1]' : config.listen.host;
   // "*" is the relay's catch-all entry, not a name Codex should send.
-  const model = o.model ?? Object.keys(config.models).find((k) => k !== '*') ?? 'gemini-4-hydrogen-medium';
+  const name = model ?? Object.keys(config.models).find((k) => k !== '*') ?? 'gemini-4-hydrogen-medium';
+  return {
+    topLevel: [
+      `model = ${tomlString(name)}`,
+      `model_provider = "${CODEX_PROVIDER_ID}"`,
+      // The relay caps a prompt at 180,000 bytes (agy truncates above ~190 KB). Codex sees agy's input tokens
+      // (~11k of agy's own system prompt plus ours), so let it compact well before the relay has to cut.
+      'model_context_window = 64000',
+      'model_auto_compact_token_limit = 50000',
+    ],
+    provider: [
+      `[model_providers.${CODEX_PROVIDER_ID}]`,
+      'name = "agy relay"',
+      `base_url = ${tomlString(`http://${host}:${config.listen.port}/v1`)}`,
+      `env_key = ${tomlString(config.apiKeyEnv)}`,
+      'wire_api = "responses"',
+      `stream_idle_timeout_ms = ${Math.max(config.agy.timeoutMs, 300_000)}`,
+      'request_max_retries = 2',
+      'stream_max_retries = 2',
+    ],
+  };
+}
+
+/** The ~/.codex/config.toml block from design §2.1, filled in from the effective config. */
+export function codexConfigSnippet(config: RelayConfig, o: SnippetOptions = {}): string {
+  const parts = codexConfigParts(config, o.model);
   const lines = [
     '# Add to %USERPROFILE%\\.codex\\config.toml (user-level; project .codex/config.toml ignores providers)',
-    `model = ${tomlString(model)}`,
-    'model_provider = "agyrelay"',
-    // The relay caps a prompt at 180,000 bytes (agy truncates above ~190 KB). Codex sees agy's input tokens
-    // (~11k of agy's own system prompt plus ours), so let it compact well before the relay has to cut.
-    'model_context_window = 64000',
-    'model_auto_compact_token_limit = 50000',
+    ...parts.topLevel,
     '',
-    '[model_providers.agyrelay]',
-    'name = "agy relay"',
-    `base_url = ${tomlString(`http://${host}:${config.listen.port}/v1`)}`,
-    `env_key = ${tomlString(config.apiKeyEnv)}`,
-    'wire_api = "responses"',
-    `stream_idle_timeout_ms = ${Math.max(config.agy.timeoutMs, 300_000)}`,
-    'request_max_retries = 2',
-    'stream_max_retries = 2',
+    ...parts.provider,
   ];
   if (o.apiKey) {
     const win = (o.platform ?? process.platform) === 'win32';

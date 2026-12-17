@@ -4,7 +4,8 @@ import { ConfigError, loadConfig } from './config.js';
 import { resolveApiKey, type ApiKey } from './key.js';
 import { createLogger, type Logger, type LogLevel } from './logger.js';
 import { currentHostEnv, defaultStateDir, type HostEnv } from './paths.js';
-import { codexConfigSnippet } from './snippet.js';
+import { codexRestore, codexUse, defaultCodexHome } from './codex-switch.js';
+import { codexConfigParts, codexConfigSnippet } from './snippet.js';
 
 export interface ServeContext {
   config: RelayConfig;
@@ -19,6 +20,11 @@ export interface CliIo {
   stderr: (text: string) => void;
   host?: HostEnv;
   version?: string;
+  /**
+   * Saves a user-level environment variable for new terminals (Windows: setx). Used by codex-use so Codex
+   * finds the relay key; when missing, codex-use prints the command instead.
+   */
+  setUserEnv?: (name: string, value: string) => void;
   /** Starts the HTTP server (src/cli.ts passes the http module's startServer). Resolves when it stops. */
   startServer?: (ctx: ServeContext) => Promise<void>;
 }
@@ -28,6 +34,9 @@ export const USAGE = `Usage: agy-relay <command> [options]
 Commands:
   serve          Start the relay (default). Prints the Codex config on first run.
   codex-config   Print the ~/.codex/config.toml block, including the key.
+  codex-use      Switch the user's Codex config to the relay (backs up config.toml, keeps MCP servers,
+                 trust settings and other providers) and save the key in AGY_RELAY_KEY on Windows.
+  codex-restore  Undo codex-use: remove the relay settings and put back the previous model/provider.
   config         Print the effective configuration as JSON.
   help           Show this help.
 
@@ -37,7 +46,8 @@ Options:
   --port <port>       Listen port
   --agy <path>        Path to agy / agy.exe
   --backend <kind>    oneshot (default) | acp (experimental: one long-lived \`agy acp\` process)
-  --model <name>      Model name to put in the Codex config snippet
+  --model <name>      Model name to put in the Codex config (codex-config, codex-use)
+  --codex-home <dir>  Codex config directory for codex-use/codex-restore (default: $CODEX_HOME or ~/.codex)
   --log-level <lvl>   debug | info | warn | error (default info)
   --log-prompts       Log prompt text (off by default; otherwise only length and hash)
   --record            Record every request (prompts, agy events, SSE) to disk (config record.dir)
@@ -45,7 +55,7 @@ Options:
   -v, --version       Print the version
 `;
 
-const COMMANDS = ['serve', 'codex-config', 'config', 'help'] as const;
+const COMMANDS = ['serve', 'codex-config', 'codex-use', 'codex-restore', 'config', 'help'] as const;
 type Command = (typeof COMMANDS)[number];
 
 /** Runs the CLI and returns the process exit code. Never calls process.exit. */
@@ -63,6 +73,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         agy: { type: 'string' },
         backend: { type: 'string' },
         model: { type: 'string' },
+        'codex-home': { type: 'string' },
         'log-level': { type: 'string' },
         'log-prompts': { type: 'boolean' },
         record: { type: 'boolean' },
@@ -119,6 +130,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   const host = io.host ?? { ...currentHostEnv(), env: io.env };
   const stateDir = defaultStateDir(host);
+  const codexHome = values['codex-home'] ?? defaultCodexHome(host.env, host.homedir, host.platform);
+
+  if (command === 'codex-restore') return runCodexRestore(codexHome, io);
   let config: RelayConfig;
   let source: string | undefined;
   try {
@@ -157,6 +171,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.stdout(snippet(true));
     return 0;
   }
+  if (command === 'codex-use') {
+    return runCodexUse(codexHome, config, key, values.model, host.platform, io);
+  }
 
   // serve
   const logger = createLogger({
@@ -188,4 +205,95 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     logger.error('relay stopped with an error', { error: e });
     return 1;
   }
+}
+
+function runCodexUse(
+  codexHome: string,
+  config: RelayConfig,
+  key: ApiKey,
+  model: string | undefined,
+  platform: NodeJS.Platform,
+  io: CliIo,
+): number {
+  const parts = codexConfigParts(config, model);
+  let result;
+  try {
+    result = codexUse(codexHome, parts);
+  } catch (e) {
+    io.stderr(`agy-relay: ${(e as Error).message}\n`);
+    return 1;
+  }
+  const { paths } = result;
+  const lines = [
+    `Codex now uses agy-relay: ${parts.topLevel[0] ?? ''}, http://${config.listen.host}:${config.listen.port}/v1`,
+    `  config: ${paths.config}`,
+    result.savedOriginal
+      ? `  backup: ${paths.original} (your config before the switch)`
+      : `  backup: ${paths.original} (kept from the first switch)`,
+  ];
+  for (const w of result.warnings) lines.push(`  warning: ${w}`);
+  lines.push('');
+
+  const env = config.apiKeyEnv;
+  const win = platform === 'win32';
+  if (key.source === 'env') {
+    lines.push(`${env} is already set in this terminal; Codex will send it to the relay.`);
+  } else {
+    let saved = false;
+    if (win && io.setUserEnv) {
+      try {
+        io.setUserEnv(env, key.key);
+        saved = true;
+      } catch (e) {
+        lines.push(`Could not save ${env} (${(e as Error).message}).`);
+      }
+    }
+    if (saved) {
+      lines.push(`Saved the relay key in the user environment variable ${env}.`);
+    } else {
+      lines.push(
+        `Codex reads the relay key from ${env}. Set it once:`,
+        win
+          ? `  setx ${env} "${key.key}"`
+          : `  export ${env}='${key.key}'   # add this to your shell profile`,
+      );
+    }
+  }
+  lines.push(
+    '',
+    'Next:',
+    '  1. Start the relay in its own terminal: agy-relay serve (or node dist/cli.js serve)',
+    '  2. Open a NEW terminal and run codex. Restart the Codex desktop app or IDE extension if it is open.',
+    'Switch back to the default Codex config with: agy-relay codex-restore',
+  );
+  io.stdout(lines.join('\n') + '\n');
+  return 0;
+}
+
+function runCodexRestore(codexHome: string, io: CliIo): number {
+  let result;
+  try {
+    result = codexRestore(codexHome);
+  } catch (e) {
+    io.stderr(`agy-relay: ${(e as Error).message}\n`);
+    return 1;
+  }
+  const { paths } = result;
+  if (result.outcome === 'none') {
+    io.stdout(`No agy-relay settings in ${paths.config}; nothing to restore.\n`);
+    return 0;
+  }
+  const lines = [
+    result.outcome === 'restored'
+      ? 'Codex is back on its previous configuration (agy-relay settings removed, earlier model/provider restored).'
+      : 'Removed the agy-relay settings; no earlier model/provider was saved, so Codex uses its defaults.',
+    result.deletedConfig
+      ? `  config: ${paths.config} deleted (it did not exist before the switch)`
+      : `  config: ${paths.config}`,
+    `  backup of the config before this restore: ${paths.last}`,
+    '',
+    'Open a new terminal, and restart the Codex desktop app or IDE extension if it is open.',
+  ];
+  io.stdout(lines.join('\n') + '\n');
+  return 0;
 }

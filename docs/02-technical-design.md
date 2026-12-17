@@ -64,6 +64,8 @@ request_max_retries = 2
 stream_max_retries = 2
 ```
 
+`agy-relay codex-use` 把这些设置写进用户的 `config.toml`(先备份,保留其余内容),`agy-relay codex-restore` 撤销;`scripts/codex-agy.ps1` 是它们的菜单入口(`src/ops/codex-switch.ts`,使用说明见 06 §5.1)。
+
 ### 2.2 `POST /v1/responses` 请求子集 [已验证]
 
 Codex 0.178.0 实际发送的字段(完整样本见 `docs/fixtures/codex-0.178/`):
