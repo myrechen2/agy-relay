@@ -229,6 +229,22 @@ describe('applyToolAllowlist', () => {
       'view_image',
     ]);
   });
+
+  it('lets the computer-use MCP servers through by default, and no other namespace', () => {
+    const spec = (name: string) => ({ name, description: '', parameters: { type: 'object' } });
+    const tools = [
+      'mcp__node_repl.js',
+      'mcp__cua_repl.act',
+      'node_repl.js',
+      'mcp__github.search',
+      'goals.get_goal',
+    ];
+    expect(applyToolAllowlist(tools.map(spec), DEFAULT_TOOL_ALLOWLIST).map((t) => t.name)).toEqual([
+      'mcp__node_repl.js',
+      'mcp__cua_repl.act',
+      'node_repl.js',
+    ]);
+  });
 });
 
 describe('contract schema', () => {

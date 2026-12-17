@@ -124,13 +124,22 @@ export class ResponseStream {
   }
 
   /**
-   * One function_call item. Namespace tools keep their flattened "ns.fn" name: how Codex expects namespaced
-   * calls on the wire is not verified yet, and they are off by default (docs/02 §6.3).
+   * One function_call item. A flattened namespace tool name "ns.fn" goes out as `name: "fn", namespace: "ns"`:
+   * Codex 0.178 rejects the flattened name as an unsupported call (docs/02 §2.3). Tool and namespace names
+   * cannot contain ".", so the first "." is the split.
    */
   functionCall(name: string, argumentsJson: string): ResponsesStreamEvent[] {
     this.assertOpen();
     const output_index = this.outputIndex++;
-    const base = { type: 'function_call' as const, id: this.ids('fc'), call_id: this.ids('call'), name };
+    const dot = name.indexOf('.');
+    const base = {
+      type: 'function_call' as const,
+      id: this.ids('fc'),
+      call_id: this.ids('call'),
+      ...(dot > 0 && dot < name.length - 1
+        ? { name: name.slice(dot + 1), namespace: name.slice(0, dot) }
+        : { name }),
+    };
     const added: OutputFunctionCallItem = { ...base, arguments: '', status: 'in_progress' };
     const done: OutputFunctionCallItem = { ...base, arguments: argumentsJson, status: 'completed' };
     return [

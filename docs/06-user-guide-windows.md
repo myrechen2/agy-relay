@@ -133,6 +133,21 @@ curl.exe -H "Authorization: Bearer $env:AGY_RELAY_KEY" http://127.0.0.1:8787/rel
 
 Codex 的 `view_image` 截图和你贴进对话的图片会被网关保存到本次请求的隔离目录(`ws\<会话>\img\`),agy 在 plan 模式下打开文件查看。只传最近 3 张,更早的换成文字说明;请求结束后连同隔离目录一起删除。
 
+切换脚本写的模型目录已经给 agy 模型打开了图片输入(`input_modalities` 含 `image`),所以 Codex 会保留截图和贴图,并提供 `view_image` 工具。
+
+## 6.1.1 Computer Use / Browser Use
+
+Codex 桌面版的 Computer Use 和 Browser Use 是自带插件,它们通过一个叫 `node_repl` 的 MCP 服务器截屏、点击、打字。用法和 GPT 模型一样:在 Codex 桌面版里选一个 agy 模型,输入框里打 `@computer` 选 **Computer**,再描述任务。
+
+每一步的流程:Codex 把 `node_repl` 的工具交给模型 → 网关把它放进 agy 的提示(工具名写作 `mcp__node_repl.js`)→ Gemini 回一个调用 → 网关以 Codex 认的格式(`namespace` + `name`)交回 → Codex 在你的电脑上执行并截屏 → 截图作为工具结果回来,网关存成文件给 agy 看。agy 自己从不操作电脑(ADR-003),所以 agy 自带的 Cua Driver、社区的 computer-use 扩展这些"让 agy 自己动手"的方式都不用。
+
+注意:
+
+- **慢**:每一步是一次完整的 agy 调用(十几到几十秒),一个任务往往要几十步。
+- **不开 Code Mode**:DeepSeek 的脚本给 deepseek-flash 开了 Code Mode(`tool_mode: code_mode_only`),这时 Codex 只给模型一个自由文本的 `exec` 工具,网关执行不了,所以 agy 的目录不开。Computer Use 不依赖它。
+- 默认放行的 MCP 服务器只有 `node_repl` 和 `cua_repl`(Computer Use / Browser Use 用的)。想让 agy 模型用你自己配置的其他 MCP 服务器,在 `agy-relay.config.json` 的 `tools.allow` 里加 `"mcp__<服务器名>.*"`(要把默认的几项一起写上)。
+- 只在 Linux 上用真实 Codex CLI 0.178 + 假 agy + 模拟的 `node_repl` 测过。还没验证的:Windows 版 Codex 桌面版对第三方模型是否显示 `@computer`、插件真实的工具名和参数、Gemini 能否看懂截图并写出正确的操作代码。
+
 ## 6.2 ACP 后端(实验)
 
 默认每个请求启动一次 agy。加上下面的配置后,网关改为常驻一个 `agy acp` 进程,每个请求开一个 ACP 会话,省掉每次的启动时间:
