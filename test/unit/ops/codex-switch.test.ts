@@ -186,6 +186,22 @@ describe('codexUse / codexRestore', () => {
   });
 });
 
+describe('codexUse with a model catalog', () => {
+  it('writes the catalog, points model_catalog_json at it, and restore puts the old catalog back', () => {
+    writeFileSync(cfg(), 'model_catalog_json = "/old/models.json"\nmodel = "deepseek-flash"\n');
+    codexUse(home, parts, { models: [{ slug: 'x' }] });
+    const file = path.join(home, 'agy-relay-models.json');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ models: [{ slug: 'x' }] });
+    expect(read()).toContain(
+      `model_catalog_json = ${JSON.stringify(path.resolve(file).replace(/\\/g, '/'))}`,
+    );
+    expect(read()).not.toContain('/old/models.json');
+    codexRestore(home);
+    expect(read()).toBe('model_catalog_json = "/old/models.json"\nmodel = "deepseek-flash"\n');
+    expect(existsSync(file)).toBe(false);
+  });
+});
+
 describe('stripRelayConfig', () => {
   it('removes inline and dotted agyrelay providers and survives a deleted end marker', () => {
     const s = stripRelayConfig(
@@ -256,6 +272,26 @@ describe('CLI codex-use / codex-restore', () => {
     const b = io('linux');
     expect(await runCli(['codex-restore', '--codex-home', other], b.value)).toBe(0);
     expect(codexUsesRelay(other)).toBe(false);
+  });
+
+  it('lists the models agy reports, or the built-in list when agy models fails', async () => {
+    const a = io('linux');
+    a.value.listAgyModels = () => Promise.resolve(['m-low', 'm-high', 'orchestrator']);
+    expect(await runCli(['codex-use', '--codex-home', home, '--model', 'm-high'], a.value)).toBe(0);
+    const catalog = () =>
+      (
+        JSON.parse(readFileSync(path.join(home, 'agy-relay-models.json'), 'utf8')) as {
+          models: { slug: string }[];
+        }
+      ).models;
+    expect(catalog().map((m) => m.slug)).toEqual(['m-high']);
+    expect(a.out()).toContain('2 models from agy models');
+
+    const b = io('linux');
+    b.value.listAgyModels = () => Promise.reject(new Error('timed out'));
+    expect(await runCli(['codex-use', '--codex-home', home], b.value)).toBe(0);
+    expect(b.out()).toContain('agy models failed (timed out); using the built-in agy 1.5.32 list');
+    expect(catalog()[0]!.slug).toBe('gemini-4-hydrogen-medium');
   });
 
   it('reports a missing Codex home with exit code 1', async () => {

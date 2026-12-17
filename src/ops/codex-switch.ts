@@ -10,7 +10,8 @@
  * - use: removes the managed top-level keys (model, model_provider, ...) and any old agyrelay provider,
  *   then writes the relay's keys at the top of the file and its provider table at the end, each between
  *   marker comments. The first switch saves the original file and the replaced key lines in
- *   <codex home>/backup-agy-relay/.
+ *   <codex home>/backup-agy-relay/. With a model catalog it also writes <codex home>/agy-relay-models.json
+ *   and points `model_catalog_json` at it, so Codex lists the agy models and their thinking levels.
  * - restore: removes the same keys and table again and puts the saved key lines back. Anything else
  *   changed since the switch (for example a project trusted in the meantime) is kept.
  */
@@ -32,6 +33,7 @@ export const MANAGED_KEYS = [
   'model_provider',
   'model_context_window',
   'model_auto_compact_token_limit',
+  'model_catalog_json',
 ] as const;
 export type ManagedKey = (typeof MANAGED_KEYS)[number];
 
@@ -39,6 +41,7 @@ export const MARK_BEGIN =
   '# >>> agy-relay (written by `agy-relay codex-use`; `agy-relay codex-restore` removes it)';
 export const MARK_END = '# <<< agy-relay';
 export const BACKUP_DIR_NAME = 'backup-agy-relay';
+export const CATALOG_FILE_NAME = 'agy-relay-models.json';
 const PROVIDER_PATH = `model_providers.${CODEX_PROVIDER_ID}`;
 
 // ---------------------------------------------------------------- scanner
@@ -290,7 +293,10 @@ function insertRelayConfig(s: StripResult, parts: CodexConfigParts): Text {
 /** Puts previously saved top-level lines back where the relay's keys were (else at the top). */
 function insertPrevious(s: StripResult, previous: Partial<Record<ManagedKey, string[]>>): Text {
   const t = s.text;
-  const saved = MANAGED_KEYS.flatMap((k) => previous[k] ?? []);
+  // keys in the order they had in the file (stripRelayConfig fills `found` in file order)
+  const saved = (Object.keys(previous) as ManagedKey[])
+    .filter((k) => (MANAGED_KEYS as readonly string[]).includes(k))
+    .flatMap((k) => previous[k] ?? []);
   if (!saved.length) return t;
   const at = s.anchor ?? 0;
   // keys at the very top of the file are followed by a blank line before the first table
@@ -318,6 +324,8 @@ export interface CodexPaths {
   original: string;
   /** config.toml as it was before the most recent write by use or restore. */
   last: string;
+  /** The model catalog codex-use writes. */
+  catalog: string;
 }
 
 export function codexPaths(codexHome: string): CodexPaths {
@@ -329,6 +337,7 @@ export function codexPaths(codexHome: string): CodexPaths {
     state: path.join(backupDir, 'state.json'),
     original: path.join(backupDir, 'original-config.toml'),
     last: path.join(backupDir, 'last-config.toml'),
+    catalog: path.join(codexHome, CATALOG_FILE_NAME),
   };
 }
 
@@ -368,7 +377,21 @@ export interface UseResult {
   warnings: string[];
 }
 
-export function codexUse(codexHome: string, parts: CodexConfigParts, now = new Date()): UseResult {
+/** A TOML string for an absolute path; forward slashes, which Windows accepts, avoid TOML escapes. */
+function tomlPath(p: string): string {
+  return JSON.stringify(path.resolve(p).replace(/\\/g, '/'));
+}
+
+/**
+ * Switches config.toml to the relay. `catalog` (a Codex model catalog, see codex-catalog.ts) is written next
+ * to config.toml and referenced by `model_catalog_json`; without one, Codex keeps its own model list.
+ */
+export function codexUse(
+  codexHome: string,
+  parts: CodexConfigParts,
+  catalog?: object,
+  now = new Date(),
+): UseResult {
   const paths = codexPaths(codexHome);
   if (!existsSync(paths.home)) {
     throw new Error(
@@ -407,7 +430,17 @@ export function codexUse(codexHome: string, parts: CodexConfigParts, now = new D
     );
   }
   if (existed) copyFileSync(paths.config, paths.last);
-  writeAtomic(paths.config, joinText(insertRelayConfig(stripped, parts)));
+  let withCatalog = parts;
+  if (catalog) {
+    writeAtomic(paths.catalog, JSON.stringify(catalog, null, 2) + '\n');
+    withCatalog = {
+      ...parts,
+      topLevel: [...parts.topLevel, `model_catalog_json = ${tomlPath(paths.catalog)}`],
+    };
+  } else {
+    rmSync(paths.catalog, { force: true });
+  }
+  writeAtomic(paths.config, joinText(insertRelayConfig(stripped, withCatalog)));
   return { paths, savedOriginal, warnings };
 }
 
@@ -441,6 +474,7 @@ export function codexRestore(codexHome: string): RestoreResult {
     writeAtomic(paths.config, joinText(restored));
   }
   rmSync(paths.state, { force: true });
+  rmSync(paths.catalog, { force: true });
   return { paths, outcome: state ? 'restored' : 'removed', deletedConfig };
 }
 

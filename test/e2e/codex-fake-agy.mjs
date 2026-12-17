@@ -106,11 +106,15 @@ scenario.acp = {
     { steps: say({ message: FINAL, tool_calls: [] }) },
   ],
 };
+// `agy models` for codex-use's model catalog: one family with three thinking levels.
+scenario.subcommands = {
+  models: { stdin: 'none', steps: [{ raw: 'fake-model-low\nfake-model-medium\nfake-model-high\n' }] },
+};
 const acp = args.backend === 'acp';
-// Picked up from the relay's cwd. Needed for ACP, which checks the model against what agy offers.
+// Picked up from the relay's cwd. ACP checks the model against what agy offers.
 fs.writeFileSync(
   path.join(tmp, 'agy-relay.config.json'),
-  JSON.stringify({ models: { '*': { agyModel: acp ? 'fake-model-medium' : 'fake-model-pro' } } }),
+  JSON.stringify({ models: { '*': { agyModel: 'fake-model-medium' } } }),
 );
 const scenarioPath = path.join(tmp, 'scenario.json');
 fs.writeFileSync(scenarioPath, JSON.stringify(scenario, null, 2));
@@ -191,29 +195,53 @@ try {
   }
   if (!up) throw new Error(`relay did not start:\n${relayLog}`);
 
-  fs.writeFileSync(
-    path.join(dirs['codex-home'], 'config.toml'),
-    [
-      'model = "agy-gemini"',
-      'model_provider = "agyrelay"',
-      'model_context_window = 64000',
-      'model_auto_compact_token_limit = 50000',
-      '',
-      '[model_providers.agyrelay]',
-      'name = "agy relay"',
-      `base_url = "http://127.0.0.1:${port}/v1"`,
-      'env_key = "AGY_RELAY_KEY"',
-      'wire_api = "responses"',
-      'stream_idle_timeout_ms = 60000',
-      'request_max_retries = 0',
-      'stream_max_retries = 0',
-      '',
-    ].join('\n'),
+  // Configure Codex the way users do: codex-use writes config.toml and the model catalog.
+  const relayCli = (cmd) =>
+    run(
+      process.execPath,
+      [cli, cmd, '--codex-home', dirs['codex-home'], '--port', String(port), '--agy', fakeAgy],
+      {
+        cwd: tmp,
+        env,
+        timeoutMs: 60_000,
+      },
+    );
+  const use = await relayCli('codex-use');
+  check(use.code === 0, `codex-use exits 0 (${use.err.trim().slice(-200)})`);
+  const catalog = JSON.parse(fs.readFileSync(path.join(dirs['codex-home'], 'agy-relay-models.json'), 'utf8'));
+  check(
+    catalog.models.length === 1 &&
+      catalog.models[0].slug === 'fake-model-medium' &&
+      catalog.models[0].supported_reasoning_levels.map((l) => l.effort).join() === 'low,medium,high',
+    'codex-use wrote a catalog with the agy family and its three levels',
+  );
+  const listed = await run(args.codex, ['debug', 'models'], {
+    cwd: dirs.work,
+    env: { ...env, CODEX_HOME: dirs['codex-home'] },
+    timeoutMs: 60_000,
+  });
+  let slugs = [];
+  try {
+    slugs = JSON.parse(listed.out).models.map((m) => m.slug);
+  } catch {
+    // reported below
+  }
+  check(
+    slugs.join() === 'fake-model-medium',
+    `Codex loads the catalog and lists only agy models (${slugs.join()})`,
   );
 
   const codex = await run(
     args.codex,
-    ['exec', '--skip-git-repo-check', '-C', dirs.work, `Run echo ${MARKER} and tell me what it printed.`],
+    [
+      'exec',
+      '--skip-git-repo-check',
+      '-c',
+      'model_reasoning_effort="low"',
+      '-C',
+      dirs.work,
+      `Run echo ${MARKER} and tell me what it printed.`,
+    ],
     { cwd: dirs.work, env: { ...env, CODEX_HOME: dirs['codex-home'] }, timeoutMs: 180_000 },
   );
   console.log(`codex exit code ${codex.code}`);
@@ -260,7 +288,33 @@ try {
       'agy ran in plan mode, without -p, inside the isolated workspace root',
     );
   }
+  if (acp) {
+    const levels = acpProcs.flatMap((r) =>
+      r.acp.sessions.flatMap((x) => x.calls.filter((c) => c.params.configId === 'thought_level')),
+    );
+    check(
+      levels.length === 2 && levels.every((c) => c.params.value === 'low'),
+      'effort low set the ACP thought level to low in both sessions',
+    );
+  } else {
+    const argvs = records.map((r) => r.argv.join(' '));
+    check(
+      argvs.length > 0 && argvs.every((a) => a.includes('--model fake-model-low') && !a.includes('--effort')),
+      `effort low picked agy's -low model and no --effort was passed (${argvs[0] ?? 'no runs'})`,
+    );
+  }
   check(!/"level":"error"/.test(relayLog), 'relay logged no errors');
+
+  const restore = await relayCli('codex-restore');
+  const after = fs.existsSync(path.join(dirs['codex-home'], 'config.toml'))
+    ? fs.readFileSync(path.join(dirs['codex-home'], 'config.toml'), 'utf8')
+    : '';
+  check(
+    restore.code === 0 &&
+      !after.includes('agyrelay') &&
+      !fs.existsSync(path.join(dirs['codex-home'], 'agy-relay-models.json')),
+    'codex-restore removes the relay settings and the catalog',
+  );
   check(!relayLog.includes(KEY), 'relay log does not contain the key');
 
   if (failures.length > 0) {

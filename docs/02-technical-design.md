@@ -426,7 +426,9 @@ Reply now with the JSON object for your next step.
 > S0 实测(agy 1.5.32):模型 ID 自带强度后缀,例如 `gemini-4-hydrogen-medium`、`gemini-4-neon-high`;`--model` 必须用完整 ID,plan 模式下不传会直接报错。默认模型建议 `gemini-4-hydrogen-medium`(用户实测较快)。可用列表里还有 `claude-*-5-5-*` 和 `gemini-pro-orchestrator-*`。
 
 
-- 配置表 `models: { "<codex 模型名>": { agyModel: "<agy models 中的名称>", effort?: "..." } }`。查找顺序:精确名称 → `"*"` 条目(默认模型)→ 原样传给 `--model`。agy 不认识会直接报错(不会静默回退)。
+- 配置表 `models: { "<codex 模型名>": { agyModel: "<agy models 中的名称>", effort?: "..." } }`。查找顺序:精确名称 → `"*"` 条目(默认模型)→ 原样传给 `--model`。名称本身就是带等级后缀的 agy 模型 ID(`-low/-medium/-high/-xhigh`)时跳过 `"*"`,直接使用(`codex-use` 写的 Codex 模型目录用的就是这种名字)。agy 不认识会直接报错(不会静默回退)。
+- **等级后缀优先于 `--effort`**:agy 拒绝 `--model gemini-4-hydrogen-medium --effort low`(`conflicts with --effort=low`)。目标模型带后缀时,effort 换成对应后缀(none/low→low,medium,high,xhigh/max→xhigh),不再传 `--effort`;不带后缀的模型仍传 `--effort`。ACP 后端从后缀得到 thought_level。
+- `agy-relay codex-use` 另写一个 Codex 模型目录(`model_catalog_json`,`src/ops/codex-catalog.ts`):每个 agy 模型族一项,slug 是默认等级的完整 ID,`supported_reasoning_levels` 是该族在 `agy models` 里有的后缀;其余字段沿用 Codex 0.178 对未知模型的回退元数据(含同一份 base instructions),所以 Codex 发出的请求与此前实测的一致。
 - **总是传 `--model`**:S0 实测 plan 模式缺少模型会以 3 退出(`plan model not specified`)。建议在配置里写 `"*": { "agyModel": "<agy models 里的名字>" }`。
 - `reasoning.effort` 若存在则覆盖配置中的 effort。
 

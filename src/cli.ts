@@ -5,6 +5,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { OneShotBackend } from './backend/index.js';
+import { assertSafeAgyArgs } from './guard/index.js';
 import { startServer } from './http/index.js';
 import { runCli } from './ops/index.js';
 
@@ -24,6 +26,13 @@ process.exitCode = await runCli(process.argv.slice(2), {
   version,
   startServer,
   // codex-use: persist the relay key for new terminals. setx writes HKCU\Environment and notifies Explorer.
+  // codex-use: the agy models to list in Codex's model catalog.
+  listAgyModels: (config) =>
+    new OneShotBackend({
+      agyPath: config.agy.path,
+      checkArgs: assertSafeAgyArgs,
+      utilityTimeoutMs: 45_000,
+    }).listModels(),
   setUserEnv:
     process.platform === 'win32'
       ? (name, value) => {

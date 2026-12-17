@@ -4,6 +4,7 @@ import { ConfigError, loadConfig } from './config.js';
 import { resolveApiKey, type ApiKey } from './key.js';
 import { createLogger, type Logger, type LogLevel } from './logger.js';
 import { currentHostEnv, defaultStateDir, type HostEnv } from './paths.js';
+import { buildModelCatalog, KNOWN_AGY_MODELS } from './codex-catalog.js';
 import { codexRestore, codexUse, defaultCodexHome } from './codex-switch.js';
 import { codexConfigParts, codexConfigSnippet } from './snippet.js';
 
@@ -25,6 +26,8 @@ export interface CliIo {
    * finds the relay key; when missing, codex-use prints the command instead.
    */
   setUserEnv?: (name: string, value: string) => void;
+  /** `agy models` (src/cli.ts wires the backend's listModels). codex-use falls back to a built-in list. */
+  listAgyModels?: (config: RelayConfig) => Promise<string[]>;
   /** Starts the HTTP server (src/cli.ts passes the http module's startServer). Resolves when it stops. */
   startServer?: (ctx: ServeContext) => Promise<void>;
 }
@@ -172,7 +175,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     return 0;
   }
   if (command === 'codex-use') {
-    return runCodexUse(codexHome, config, key, values.model, host.platform, io);
+    return await runCodexUse(codexHome, config, key, values.model, host.platform, io);
   }
 
   // serve
@@ -207,26 +210,53 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 }
 
-function runCodexUse(
+/** agy's model ids for the Codex catalog: `agy models` when it answers, else the built-in agy 1.5.32 list. */
+async function agyModelIds(
+  config: RelayConfig,
+  io: CliIo,
+): Promise<{ ids: readonly string[]; note: string }> {
+  if (io.listAgyModels) {
+    io.stdout('Asking agy for its models (agy models)...\n');
+    try {
+      const ids = (await io.listAgyModels(config)).filter((id) => /-(low|medium|high|xhigh)$/.test(id));
+      if (ids.length > 0) return { ids, note: `${ids.length} models from agy models` };
+      return {
+        ids: KNOWN_AGY_MODELS,
+        note: 'agy models listed nothing usable; using the built-in agy 1.5.32 list',
+      };
+    } catch (e) {
+      return {
+        ids: KNOWN_AGY_MODELS,
+        note: `agy models failed (${(e as Error).message}); using the built-in agy 1.5.32 list`,
+      };
+    }
+  }
+  return { ids: KNOWN_AGY_MODELS, note: 'built-in agy 1.5.32 list' };
+}
+
+async function runCodexUse(
   codexHome: string,
   config: RelayConfig,
   key: ApiKey,
   model: string | undefined,
   platform: NodeJS.Platform,
   io: CliIo,
-): number {
+): Promise<number> {
   const parts = codexConfigParts(config, model);
+  const models = await agyModelIds(config, io);
+  const catalog = buildModelCatalog(models.ids, parts.model);
   let result;
   try {
-    result = codexUse(codexHome, parts);
+    result = codexUse(codexHome, parts, catalog);
   } catch (e) {
     io.stderr(`agy-relay: ${(e as Error).message}\n`);
     return 1;
   }
   const { paths } = result;
   const lines = [
-    `Codex now uses agy-relay: ${parts.topLevel[0] ?? ''}, http://${config.listen.host}:${config.listen.port}/v1`,
+    `Codex now uses agy-relay: model ${parts.model}, http://${config.listen.host}:${config.listen.port}/v1`,
     `  config: ${paths.config}`,
+    `  models: ${paths.catalog} (${catalog.models.map((m) => m.display_name).join(', ')}; ${models.note})`,
     result.savedOriginal
       ? `  backup: ${paths.original} (your config before the switch)`
       : `  backup: ${paths.original} (kept from the first switch)`,
