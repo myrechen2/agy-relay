@@ -28,7 +28,11 @@ export type ContentPart =
   { type: 'text'; text: string } | { type: 'image'; mime: string; dataBase64: string; detail?: string };
 
 export interface ToolSpec {
-  /** Top-level function name; namespace tools are flattened to "ns.fn" (disabled by default). */
+  /**
+   * Top-level function name; namespace tools are flattened to "ns.fn" (only the allowlisted ones, see
+   * DEFAULT_TOOL_ALLOWLIST). Responses tool and namespace names cannot contain ".", so the first "." splits
+   * a flattened name back into namespace and name.
+   */
   name: string;
   description: string;
   /** Kept verbatim so the contract module can validate arguments against it. */

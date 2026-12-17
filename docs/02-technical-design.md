@@ -98,7 +98,7 @@ Codex 0.178.0 实际发送的字段(完整样本见 `docs/fixtures/codex-0.178/`
 | `function_call_output` | `call_id`、`output`(字符串 **或** 内容数组) | 工具结果;`view_image` 返回 `[{type:"input_image", image_url:"data:image/png;base64,..."}]` |
 | `reasoning` | — | 我们不产生,出现则忽略 |
 
-`tools[]` 中出现的类型:`function`(如 `exec_command`、`write_stdin`、`view_image`、`list_agent_models`)、`namespace`(嵌套一组函数,如 `multi_agent_v1`、`goals`、`message_user`)、`web_search`。注意在"未知模型元数据"下 **没有 `apply_patch` 工具**,文件编辑走 `exec_command`(Codex 系统提示里有 `apply_patch` 命令行用法)。
+`tools[]` 中出现的类型:`function`(如 `exec_command`、`write_stdin`、`view_image`、`list_agent_models`)、`namespace`(嵌套一组函数,如 `multi_agent_v1`、`goals`、`message_user`)、`web_search`。MCP 服务器的工具也以 `namespace` 出现,名字是 `mcp__<server>`(例:Computer Use / Browser Use 插件背后的 `node_repl` 服务器 → `mcp__node_repl`,内含函数 `js`;Codex 0.178 实测)。模型目录里 `tool_mode` 为 `code_mode`/`code_mode_only` 时,Codex 改发一个 `custom` 类型的 `exec` 工具(Lark 语法的自由文本 JS),网关无法执行,所以 agy 模型目录不开 Code Mode。注意在"未知模型元数据"下 **没有 `apply_patch` 工具**,文件编辑走 `exec_command`(Codex 系统提示里有 `apply_patch` 命令行用法)。
 
 ### 2.3 SSE 响应子集 [已验证]
 
@@ -119,6 +119,7 @@ event: response.completed        data: {"response":{"id":"resp_x","usage":{...}}
 - SSE 注释行(`: ping`)**不会**重置 Codex 空闲计时器;`response.in_progress` 事件**会**。保活必须用事件。
 - 错误用 `response.failed`,`error.code` 决定 Codex 的表现:`rate_limit_exceeded` 会显示我们的 message(推荐用于额度耗尽),`insufficient_quota` 只显示固定文案,其他 code 显示为"stream disconnected"并触发重试。
 - `function_call` 项需要 `id`、`call_id`、`name`、`arguments`(字符串)。
+- 调用 `namespace` 里的函数时,`name` 只写函数名,另加 `namespace` 字段(例:`"name":"js","namespace":"mcp__node_repl"`)。写成扁平名 `mcp__node_repl.js` 时 Codex 0.178 报 `unsupported call` 并不执行。Codex 下一轮把这个调用按同样的两个字段带回 `input`。
 
 ### 2.4 `GET /v1/models`
 
@@ -177,7 +178,8 @@ export type ContentPart =
   | { type: 'image'; mime: string; dataBase64: string; detail?: string };
 
 export interface ToolSpec {
-  name: string;                    // 顶层函数名;namespace 工具展开为 "ns.fn"(是否启用见 §6.3)
+  name: string;                    // 顶层函数名;namespace 工具展开为 "ns.fn"(哪些启用见 §6.3)。
+                                   // 工具名和 namespace 名都不含 ".",输出时按第一个 "." 拆回 namespace + name(见 §2.3)
   description: string;
   parameters: JSONSchema;          // 原样保留,用于校验
 }
@@ -412,14 +414,14 @@ Reply now with the JSON object for your next step.
 
 ### 6.3 工具白名单(M3)
 
-默认只暴露顶层 `function` 工具:`exec_command`、`write_stdin`、`view_image`、`update_plan`(若存在)。默认不暴露:
+默认暴露顶层 `function` 工具 `exec_command`、`write_stdin`、`view_image`、`update_plan`(若存在),以及 Computer Use / Browser Use 插件背后的 MCP 服务器(`mcp__node_repl.*`、`mcp__cua_repl.*`,外加去掉 `mcp__` 前缀的同名写法)。默认不暴露:
 
-- `namespace` 工具(`multi_agent_v1`、`goals`、`message_user`):Responses 中命名空间函数的调用格式尚未确认 [待验证:可用录制服务端测试],且子代理会成倍增加请求量。
+- 其他 `namespace` 工具(`multi_agent_v1`、`goals`、`message_user`、用户自己配置的 MCP 服务器):子代理会成倍增加请求量,其他 MCP 工具会让提示变长。要启用某个 MCP 服务器,在 `tools.allow` 里加 `"mcp__<server>.*"`。命名空间函数的调用格式已用 Codex 0.178 验证(§2.3)。
 - `web_search`:这是 OpenAI 服务端工具,网关无法执行。
 
 白名单可在配置中调整。被过滤掉的工具不出现在提示里,也不在 `enum` 中。
 
-实现说明(T9):白名单**只在 relay-core 应用一次**(`core.prepare()` 调用 prompt 模块的 `applyToolAllowlist`,支持 `ns.*`);codec 解码时不传 `toolAllow`,保留全部函数工具。被过滤的工具名记在 `request received` 日志的 `droppedTools` 里。namespace 工具输出时仍是 `ns.fn` 扁平名,Codex 端的格式未验证,默认不启用。
+实现说明(T9):白名单**只在 relay-core 应用一次**(`core.prepare()` 调用 prompt 模块的 `applyToolAllowlist`,支持 `ns.*`);codec 解码时不传 `toolAllow`,保留全部函数工具。被过滤的工具名记在 `request received` 日志的 `droppedTools` 里。提示和契约里 namespace 工具用扁平名 `ns.fn`;codec 输出 `function_call` 时拆成 `namespace` + `name`(§2.3)。
 
 ### 6.4 模型与推理强度映射
 
@@ -523,7 +525,7 @@ Reply now with the JSON object for your next step.
   "apiKeyEnv": "AGY_RELAY_KEY",
   "agy": { "path": "agy", "backend": "oneshot", "mode": "plan", "sandbox": true, "timeoutMs": 600000, "extraArgs": [] },
   "models": { "gemini-3.1-pro": { "agyModel": "<agy models 输出中的名称>" } },
-  "tools": { "allow": ["exec_command", "write_stdin", "view_image", "update_plan"] },
+  "tools": { "allow": ["exec_command", "write_stdin", "view_image", "update_plan", "mcp__node_repl.*", "node_repl.*", "mcp__cua_repl.*", "cua_repl.*"] },
   "contract": { "maxRetries": 1, "toolResultMaxBytes": 32768 },
   "guard": { "onToolUse": "warn" },
   "concurrency": 1,
